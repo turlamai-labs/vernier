@@ -1,0 +1,12 @@
+# Generated dist (raco glaze build)
+dist/
+
+# Racket
+compiled/
+**/compiled/
+
+# Local runs
+*.a2l.bak
+
+# macOS
+.DS_Store

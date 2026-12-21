@@ -1,0 +1,50 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  engine:
+    # Pure-Racket engine: no display needed. Both CI platforms guard the
+    # contract so a platform-specific regression cannot land on main.
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: Bogdanp/setup-racket@v1.15
+        with:
+          version: stable
+          distribution: full
+
+      # Family pin: the tagged glaze release this slice was built against
+      # (same pin as the canal pipeline).
+      - name: Install glaze
+        run: raco pkg install --auto --no-docs --skip-installed git+https://github.com/turlamai/glaze.git#e2731a3a1440c9cf705f2c0e77b945a3dec05e79
+
+      - name: Version consistency
+        run: bash scripts/check-release-version.sh
+
+      - name: Engine and agent-face tests
+        run: raco test tests/engine.rkt app/cli.rkt app/mcp.rkt main.rkt shared/engine/main.rkt
+
+      - name: Schema check (zero breaking)
+        run: raco glaze schema check --json
+
+      - name: Entry and acceptance modules compile
+        run: raco make main.rkt verify.rkt
+
+  design-sync:
+    # public/shared.css is a verbatim copy of the token truth source
+    # (design/prototype/shared.css). The copy must not drift from the
+    # truth.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Token copy in sync
+        run: diff design/prototype/shared.css public/shared.css

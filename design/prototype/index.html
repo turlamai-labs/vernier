@@ -1,0 +1,109 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Vernier — workbench prototype</title>
+<link rel="stylesheet" href="shared.css">
+<style>
+  /* Prototype-only chrome: the light/dark switch the product stores in
+     localStorage. Nothing here is product CSS; shared.css is the truth. */
+  body { height: auto; min-height: 100vh; overflow: auto; }
+</style>
+</head>
+<body>
+
+<header class="topbar">
+  <span class="brand">Vernier</span>
+  <span class="tagline">XCP calibration workbench: read it, change it, prove it</span>
+  <button>Load demo</button>
+  <button>Open A2L…</button>
+  <button class="quiet theme-toggle" aria-label="Switch theme" onclick="document.documentElement.dataset.theme = document.documentElement.dataset.theme === 'light' ? 'dark' : 'light'">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg>
+  </button>
+</header>
+
+<div class="layout">
+  <nav class="sidebar" aria-label="Description">
+    <div class="group">Measurements</div>
+    <div class="item"><input type="checkbox" checked><span class="name">Demo.rpm</span><span class="kind">ULONG</span></div>
+    <div class="item"><input type="checkbox" checked><span class="name">Demo.torque</span><span class="kind">SWORD</span></div>
+    <div class="item"><input type="checkbox" checked><span class="name">Demo.throttle</span><span class="kind">UBYTE</span></div>
+    <div class="item"><input type="checkbox" checked><span class="name">Demo.temp</span><span class="kind">SWORD</span></div>
+    <div class="group">Characteristics</div>
+    <div class="item" aria-current="page"><span class="name">Demo.map</span><span class="kind">MAP</span></div>
+    <div class="item"><span class="name">Demo.curve</span><span class="kind">CURVE</span></div>
+    <div class="item"><span class="name">Demo.gain</span><span class="kind">VALUE</span></div>
+    <div class="item"><span class="name">Demo.mode</span><span class="kind">VALUE</span></div>
+  </nav>
+
+  <main class="main">
+    <div class="strip" role="group" aria-label="Description and page">
+      <span class="metric">DemoECU</span>
+      <span>Measurements <b class="metric">6</b></span>
+      <span>Characteristics <b class="metric">6</b></span>
+      <span class="spacer"></span>
+      <label>Page <select><option>Working page</option><option>Reference page</option><option>Flash</option></select></label>
+      <button>Burn to flash</button>
+      <button>Restore from reference</button>
+    </div>
+
+    <div class="view" style="flex:1;display:flex;flex-direction:column;gap:12px;min-height:0">
+      <section class="panel" style="flex:1;min-height:220px" aria-label="Measurements">
+        <div class="panel-head">
+          <span>Measurements</span>
+          <span class="badge ok">Measuring every 10 ms</span>
+          <span class="note">6 selected</span>
+          <span style="flex:1"></span>
+          <button class="primary">Start measuring</button>
+          <button disabled>Stop</button>
+        </div>
+        <div class="panel-body" style="padding:0">
+          <table class="trace">
+            <thead>
+              <tr><th>Name</th><th class="num">Value</th><th class="num">Raw</th><th>Unit</th><th class="num">Address</th><th>Description</th></tr>
+            </thead>
+            <tbody>
+              <tr><td class="name">Demo.rpm</td><td class="num">1917</td><td class="num">1917</td><td></td><td class="num">0x2000</td><td class="desc">engine speed</td></tr>
+              <tr><td class="name">Demo.torque</td><td class="num">14.0</td><td class="num">56</td><td>Nm</td><td class="num">0x2004</td><td class="desc">indicated torque</td></tr>
+              <tr><td class="name">Demo.throttle</td><td class="num">4.0</td><td class="num">10</td><td>%</td><td class="num">0x2006</td><td class="desc">throttle position</td></tr>
+              <tr><td class="name">Demo.temp</td><td class="num">-13.3</td><td class="num">267</td><td>degC</td><td class="num">0x2007</td><td class="desc">coolant temperature</td></tr>
+              <tr><td class="name">Demo.counter</td><td class="num">4878</td><td class="num">4878</td><td></td><td class="num">0x2009</td><td class="desc">simulation tick counter</td></tr>
+              <tr><td class="name">Demo.state</td><td class="num">Idle</td><td class="num">0</td><td></td><td class="num">0x200D</td><td class="desc">operating state reported by the model</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <section class="panel" style="flex:none" aria-label="Characteristic editor">
+        <div class="panel-head">
+          <span>Characteristic</span>
+          <span class="badge">MAP</span>
+          <span class="note">UWORD @ 0x1018 · mg/stk</span>
+          <span style="flex:1"></span>
+          <span class="note">Flash differs from the working page. Burn to persist.</span>
+          <button>Verify</button>
+          <button class="primary">Write</button>
+        </div>
+        <div class="panel-body">
+          <div class="note" style="margin-bottom:8px">Type a physical value. The raw value is shown next to it; tables are written in raw values.</div>
+          <div class="map-wrap">
+            <table class="map">
+              <thead><tr><th class="corner"></th><th>0</th><th>33</th><th>66</th><th>100</th></tr></thead>
+              <tbody>
+                <tr><th>0 rpm</th><td><input value="10.0"></td><td><input value="20.0"></td><td><input value="30.0"></td><td><input value="40.0"></td></tr>
+                <tr><th>4000 rpm</th><td><input value="15.0"></td><td><input value="25.0"></td><td><input value="35.0"></td><td><input value="45.0"></td></tr>
+                <tr><th>8000 rpm</th><td><input value="20.0"></td><td><input value="30.0"></td><td><input value="40.0"></td><td><input value="50.0"></td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+    </div>
+  </main>
+</div>
+
+<footer class="status">Measuring every 10 ms · 6 signals [4878 ms]</footer>
+
+</body>
+</html>

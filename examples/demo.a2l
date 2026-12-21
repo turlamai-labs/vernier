@@ -1,0 +1,190 @@
+/* Vernier demo ECU description (synthetic, ASAM MCD-2 MC style).
+   Every name, address and value here is made up for the demo; nothing
+   refers to a real project. Addresses are the logical addresses the
+   virtual ECU exposes over XCP. */
+
+ASAP2_VERSION 1 0 0
+
+/begin PROJECT DemoProject "Synthetic ECU used by the Vernier demo"
+  /begin MODULE DemoECU "Engine controller toy model"
+    /begin MOD_PAR ""
+      /begin ADDR_EPK ""
+      /end ADDR_EPK
+      CPU_TYPE "Demo CPU"
+      EPK ""
+      /end MOD_PAR
+
+    /begin MOD_COMMON ""
+      DATA_SIZE 4
+      ALIGNMENT_BYTE 1
+      ALIGNMENT_WORD 2
+      ALIGNMENT_LONG 4
+      ALIGNMENT_FLOAT32 4
+      ALIGNMENT_FLOAT64 8
+      BYTE_ORDER MSB_LAST
+      /end MOD_COMMON
+
+    /begin RECORD_LAYOUT DemoScalar
+      LAYOUT_TYPE Nr_ROWS 1
+      /begin FNC_VALUES 1 UWORD INDEX_INCR
+        ADDR_TYPE DIRECT
+        /end FNC_VALUES
+      /end RECORD_LAYOUT
+
+    /begin RECORD_LAYOUT DemoCurve
+      LAYOUT_TYPE Nr_ROWS 1
+      /begin FNC_VALUES 1 UWORD INDEX_INCR
+        ADDR_TYPE DIRECT
+        /end FNC_VALUES
+      /begin AXIS_PTS_X 1 UWORD COLUMN_DIR
+        ADDR_TYPE DIRECT
+        /end AXIS_PTS_X
+      /end RECORD_LAYOUT
+
+    /begin RECORD_LAYOUT DemoMap
+      LAYOUT_TYPE Nr_COLS 4
+      /begin FNC_VALUES 1 UWORD INDEX_INCR
+        ADDR_TYPE DIRECT
+        /end FNC_VALUES
+      /begin AXIS_PTS_X 1 UWORD COLUMN_DIR
+        ADDR_TYPE DIRECT
+        /end AXIS_PTS_X
+      /begin AXIS_PTS_Y 1 UWORD ROW_DIR
+        ADDR_TYPE DIRECT
+        /end AXIS_PTS_Y
+      /end RECORD_LAYOUT
+
+    /begin COMPU_METHOD CM_Ident "identity" IDENTICAL "%d" ""
+      /end COMPU_METHOD
+    /begin COMPU_METHOD CM_Gain "gain as percent times 0.01" LINEAR "%5.2f" ""
+      COEFFS 0.01 0
+      /end COMPU_METHOD
+    /begin COMPU_METHOD CM_Throttle "throttle in percent" LINEAR "%.1f" "%"
+      COEFFS 0.4 0
+      /end COMPU_METHOD
+    /begin COMPU_METHOD CM_Torque "torque in Nm" LINEAR "%.1f" "Nm"
+      COEFFS 0.25 0
+      /end COMPU_METHOD
+    /begin COMPU_METHOD CM_Temp "temperature in degrees C" LINEAR "%.1f" "degC"
+      COEFFS 0.1 -40
+      /end COMPU_METHOD
+    /begin COMPU_METHOD CM_Curve "curve value" LINEAR "%.2f" "mg/stk"
+      COEFFS 0.5 0
+      /end COMPU_METHOD
+    /begin COMPU_METHOD CM_Angle "crank angle" LINEAR "%.1f" "deg"
+      COEFFS 0.1 0
+      /end COMPU_METHOD
+    /begin COMPU_METHOD CM_RpmAxis "engine speed axis" LINEAR "%.0f" "rpm"
+      COEFFS 1 0
+      /end COMPU_METHOD
+    /begin COMPU_METHOD CM_Map "map value" LINEAR "%.1f" "mg/stk"
+      COEFFS 0.5 0
+      /end COMPU_METHOD
+    /begin COMPU_METHOD CM_Pedal "pedal axis" LINEAR "%.1f" "%"
+      COEFFS 1 0
+      /end COMPU_METHOD
+    /begin COMPU_METHOD CM_Mode "operating mode" TAB_VERB "%d" ""
+      3
+        0 "Idle"
+        1 "Drive"
+        2 "Sport"
+        DEFAULT_VALUE "Invalid"
+      /end COMPU_METHOD
+
+    /begin AXIS_PTS Demo.curve_axis "crank angle axis of the injection curve"
+      DemoCurve.AXIS_PTS_X /* input quantity */
+      UWORD 0x1040 /* datatype, address of the axis points */
+      CM_Angle 1 /* conversion, maximum difference */
+      8 /* number of axis points */
+      -720 720 /* lower and upper limit */
+      /end AXIS_PTS
+
+    /begin AXIS_PTS Demo.map_x_axis "pedal position axis of the pedal map"
+      DemoMap.AXIS_PTS_X
+      UWORD 0x1030
+      CM_Pedal 1
+      4
+      0 100
+      /end AXIS_PTS
+
+    /begin AXIS_PTS Demo.map_y_axis "engine speed axis of the pedal map"
+      DemoMap.AXIS_PTS_Y
+      UWORD 0x1038
+      CM_RpmAxis 1
+      3
+      0 8000
+      /end AXIS_PTS
+
+    /begin CHARACTERISTIC Demo.gain "torque gain applied by the model"
+      VALUE 0x1000 DemoScalar 1 CM_Gain 0 200
+      /end CHARACTERISTIC
+    /begin CHARACTERISTIC Demo.rpm_max "maximum engine speed"
+      VALUE 0x1004 DemoScalar 1 CM_Ident 0 8000
+      /end CHARACTERISTIC
+    /begin CHARACTERISTIC Demo.curve "injection quantity over crank angle"
+      CURVE 0x1008 DemoCurve 1 CM_Curve
+      0 100
+      /begin AXIS_DESCR 1 "angle" CM_Angle STD_AXIS 8 Demo.curve_axis
+      /end AXIS_DESCR
+      /end CHARACTERISTIC
+    /begin CHARACTERISTIC Demo.map "pedal map over pedal and speed"
+      MAP 0x1018 DemoMap 1 CM_Map
+      0 200
+      /begin AXIS_DESCR 1 "pedal" CM_Pedal STD_AXIS 4 Demo.map_x_axis
+      /end AXIS_DESCR
+      /begin AXIS_DESCR 2 "speed" CM_RpmAxis STD_AXIS 3 Demo.map_y_axis
+      /end AXIS_DESCR
+      /end CHARACTERISTIC
+    /begin CHARACTERISTIC Demo.mode "operating mode switch"
+      VALUE 0x1050 DemoScalar 1 CM_Mode 0 2
+      /end CHARACTERISTIC
+    /begin CHARACTERISTIC Demo.offset "torque offset"
+      VALUE 0x1002 DemoScalar 1 CM_Torque -500 500
+      /end CHARACTERISTIC
+
+    /begin MEASUREMENT Demo.rpm "engine speed"
+      ULONG CM_Ident 4 1 0 8000
+      ECU_ADDRESS 0x2000
+      /end MEASUREMENT
+    /begin MEASUREMENT Demo.torque "indicated torque"
+      SWORD CM_Torque 1 1 -1000 1000
+      ECU_ADDRESS 0x2004
+      /end MEASUREMENT
+    /begin MEASUREMENT Demo.throttle "throttle position"
+      UBYTE CM_Throttle 1 1 0 100
+      ECU_ADDRESS 0x2006
+      /end MEASUREMENT
+    /begin MEASUREMENT Demo.temp "coolant temperature"
+      SWORD CM_Temp 10 1 -40 150
+      ECU_ADDRESS 0x2007
+      /end MEASUREMENT
+    /begin MEASUREMENT Demo.counter "simulation tick counter"
+      ULONG CM_Ident 1000 1 0 4294967295
+      ECU_ADDRESS 0x2009
+      /end MEASUREMENT
+    /begin MEASUREMENT Demo.state "operating state reported by the model"
+      UBYTE CM_Mode 100 1 0 2
+      ECU_ADDRESS 0x200D
+      /end MEASUREMENT
+
+    /begin GROUP DemoGroup "Everything the demo model shows"
+      ROOT
+      /begin REF_MEASUREMENT
+        Demo.rpm
+        Demo.torque
+        Demo.throttle
+        Demo.temp
+        Demo.counter
+        Demo.state
+      /end REF_MEASUREMENT
+      /begin REF_CHARACTERISTIC
+        Demo.gain
+        Demo.rpm_max
+        Demo.curve
+        Demo.map
+        Demo.mode
+        Demo.offset
+      /end REF_CHARACTERISTIC
+      /end GROUP
+    /end MODULE
+  /end PROJECT

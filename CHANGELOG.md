@@ -1,0 +1,80 @@
+# Changelog
+
+All notable changes to Vernier are documented here. Format follows
+[Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions are
+semver.
+
+## [0.1.0]
+
+Project skeleton established at 立项 (project initiation).
+
+### Added
+
+- **A2L description parser** (`shared/engine/a2l.rkt`): ASAP2 block
+  tree with case-insensitive keywords, `//` and `/* */` comments,
+  `{}` IF_DATA nesting; model extraction for MEASUREMENT,
+  CHARACTERISTIC, AXIS_PTS, RECORD_LAYOUT, COMPU_METHOD, COMPU_VTAB,
+  COMPU_VTAB_RANGE and GROUP. Unknown blocks stay in the tree and never
+  break extraction.
+- **Value conversion** (`shared/engine/conv.rkt`): raw bytes ↔ raw
+  values (byte order), raw ↔ physical (IDENTICAL, LINEAR, RAT_FUNC,
+  TAB_INTP, TAB_VERB, COMPU_VTAB, COMPU_VTAB_RANGE with DEFAULT_VALUE
+  fallback), printf-style formatting, RECORD_LAYOUT index modes
+  (INDEX_INCR / INDEX_DECR, x-major / y-major).
+- **XCP protocol** (`shared/engine/xcp.rkt`): ASAM XCP command
+  encoding and decoding (CONNECT, GET_STATUS, GET_ID, SET_MTA,
+  UPLOAD / SHORT_UPLOAD / DOWNLOAD / DOWNLOAD_NEXT / DOWNLOAD_MAX,
+  BUILD_CHECKSUM with CRC16-CCITT and CRC32, SET_CAL_PAGE /
+  GET_CAL_PAGE / COPY_CAL_PAGE, FREE_DAQ / ALLOC_* / SET_DAQ_PTR /
+  WRITE_DAQ / START_STOP_DAQ_LIST / START_STOP_SYNCH / GET_DAQ_CLOCK /
+  READ_DAQ), the error-code table and `exn:fail:xcp`; a master client
+  whose reader thread separates responses from DAQ frames; a virtual
+  ECU (64 KB flat memory, segment 0 with working / reference pages and
+  segment 1 as flash, XCP page and ECU page selected separately, 1 ms
+  logical ticks, prescaled DAQ ODTs with millisecond timestamps,
+  COPY_CAL_PAGE to flash invoking the on-flash callback).
+- **Session layer** (`shared/engine/session.rkt`): open an A2L file,
+  boot the virtual ECU with synthetic initial values and a simulated
+  model (torque follows the gain characteristic, so a calibration
+  change is visible at once), read measurements and characteristics
+  (cells row-major, axis points decoded), write characteristics
+  (physical → raw; non-invertible tables in raw), calibration page
+  get / set / copy, checksum per page, DAQ start / stop / poll.
+- **Engine routes** (`shared/engine/main.rkt`, `glaze-schema.json`):
+  typed glaze routes for description state / open / demo,
+  measurements, characteristics (read / write), calibration pages
+  (get / set / copy / checksum) and DAQ (start / stop / poll), with
+  `lang` on every string-bearing route and a stable error-key answer
+  shape. All session work runs on one engine worker; request threads
+  post work and wait with a timeout, so a request recycled by a page
+  navigation never leaves a lock held or a protocol reply misplaced.
+- **Workbench** (`public/`): navigator over the loaded description
+  (tick measurements for the DAQ list, click a characteristic to edit),
+  live measurement table, characteristic editor for VALUE / CURVE /
+  MAP, page selector with burn / restore / checksum, dark theme by
+  default with a light pair, Chinese and English strings from the same
+  engine tables. `design/prototype/` is the design baseline and the CSS
+  token truth source.
+- **Acceptance** (`verify.rkt`): non-interactive real-WebView run —
+  `index.html?connect=1` starts the DAQ by itself, `&char=Demo.gain`
+  opens the editor, and the calibration loop (write on the working
+  page, checksum differs from flash, burn, checksums match) is asserted
+  through the engine. Eight verdicts; exit 1 on failure.
+- **Agent faces** (`app/face.rkt`, `app/cli.rkt`, `app/mcp.rkt`): one
+  operation table shared by a headless CLI (JSON on stdout, exit code
+  0 / 1) and an MCP stdio server; failures carry a stable string key.
+- **Sample description** (`examples/demo.a2l`): synthetic ECU with six
+  measurements and six characteristics (scalars, a curve and a map),
+  eleven conversion methods and three record layouts.
+
+### Fixed
+
+- Threads raised inside a request died with the connection custodian
+  (the virtual ECU and the master reader vanished after a navigation).
+  Per-start custodians now live under a process-lifetime engine
+  custodian; regression anchors in `tests/engine.rkt`.
+- The virtual ECU's 1 ms tick busy-spun a core on Windows (timer
+  granularity ~15 ms). The slave waits on its command channel with a
+  16 ms floor and catches up the logical ticks that elapsed.
+- `a2l_open` with a string path raised a path contract error; paths are
+  normalised before use.

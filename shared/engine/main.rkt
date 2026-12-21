@@ -1,0 +1,282 @@
+#lang racket/base
+
+;; Vernier engine — the typed API surface (glaze.rktd schema-module) and
+;; the workbench session.
+;;
+;; Vernier is an XCP calibration workbench: an A2L file says what lives
+;; in the ECU and how to display it, XCP reads and writes it. This slice
+;; carries the demo ECU (synthetic model, in-process XCP slave), scalar /
+;; curve / map editing with page switching and burn, and a DAQ stream
+;; for the selected measurements. TCP/UDP transports land with their
+;; slice (see docs/PRODUCT.md).
+;;
+;; Every string-bearing route takes `lang` ("en" | "zh"); string tables
+;; live in ../i18n. Engine errors carry stable keys with the raw cause
+;; in `detail`.
+
+(require glaze
+         glaze/api-macros
+         glaze/types
+         racket/async-channel
+         racket/file
+         racket/format
+         racket/list
+         racket/match
+         racket/runtime-path
+         "../i18n/en.rkt"
+         (prefix-in zh: "../i18n/zh.rkt")
+         "session.rkt"
+         "xcp.rkt")
+
+(provide api
+         vernier-app-id
+         app-version
+         ;; read face for acceptance scripts (verify.rkt) and the agent
+         ;; faces: the same procedures the routes call. Session state is
+         ;; only touched on the engine worker, so callers go through
+         ;; `engine` exactly like the routes do.
+         engine
+         current-session
+         open-a2l!
+         demo-a2l-file
+         raise-vernier-error
+         open-a2l
+         model-summary
+         measurements-json
+         characteristics-json
+         measurement-read
+         characteristic-read
+         characteristic-write!
+         cal-page-get
+         cal-page-set!
+         cal-page-copy!
+         cal-checksum
+         daq-start!
+         daq-stop!
+         daq-poll
+         (struct-out exn:fail:vernier)
+         (struct-out exn:fail:xcp))
+
+(define vernier-app-id "com.turlamai.vernier")
+(define app-version "0.1.0")
+
+;; The sample description as a plain string path for the agent faces
+;; (a runtime-path does not survive re-export as an expression).
+(define demo-a2l-file (path->string demo-a2l-path))
+
+;; ---- string tables ----------------------------------------------------------
+
+(define en-strings strings)
+(define zh-strings zh:strings)
+
+(define (strings-for lang)
+  (if (equal? lang "zh") zh-strings en-strings))
+
+(define (s lang key)
+  (hash-ref (strings-for lang) key (hash-ref en-strings key (symbol->string key))))
+
+(define (norm-lang lang)
+  (if (equal? lang "zh") "zh" "en"))
+
+;; ---- engine errors ------------------------------------------------------------
+
+;; Route body wrapper: runs the body on the engine worker and translates
+;; vernier errors into the `{ok: #f, blocked, error-key, error, detail}`
+;; answer the UI expects.
+(define (guard lang thunk)
+  (with-handlers
+      ([exn:fail:vernier?
+        (lambda (e)
+          (hasheq 'ok #f
+                  'blocked #t
+                  'error-key (exn:fail:vernier-key e)
+                  'error (s lang (exn:fail:vernier-key e))
+                  'detail (exn:fail:vernier-data e)))])
+    (engine thunk)))
+
+;; ---- session -------------------------------------------------------------------
+;;
+;; Every glaze request runs on a connection thread under a custodian that
+;; the web server shuts down when the connection ends (a page navigation
+;; aborts the fetch and the connection). Two consequences shape this
+;; layer:
+;;
+;;   1. Threads raised inside a handler die with the connection. The
+;;      virtual ECU and the master reader therefore live under a
+;;      process-lifetime custodian (xcp.rkt engine-custodian), never
+;;      under the request's.
+;;   2. A handler killed while it holds a lock leaves the lock held
+;;      forever (custodian shutdown does not unwind). No request thread
+;;      ever holds a lock or talks XCP: it posts the work to ONE engine
+;;      worker thread and waits for the reply with a timeout. A killed
+;;      request merely drops its reply; the worker finishes the command
+;;      and stays in protocol sync (XCP replies carry no sequence number,
+;;      so a command abandoned mid-exchange would otherwise hand its
+;;      answer to the next command).
+
+(define state-box (box #f))
+
+;; The worker's custodian is created at module instantiation (the program
+;; start, on the main thread), so it outlives every request connection.
+(define engine-custodian (make-custodian))
+(define engine-requests (make-async-channel 256))
+
+(define (engine-worker-loop)
+  (let loop ()
+    (define req (async-channel-get engine-requests))
+    (match-define (list thunk reply) req)
+    (define outcome
+      (with-handlers ([exn:fail? (lambda (e) (cons 'error e))])
+        (cons 'ok (thunk))))
+    (async-channel-put reply outcome)
+    (loop)))
+
+(define engine-thread
+  (parameterize ([current-custodian engine-custodian])
+    (thread engine-worker-loop)))
+
+(define DEFAULT-ENGINE-TIMEOUT-SECONDS 10.0)
+
+;; Runs `thunk` on the engine worker; raises `exn:fail:xcp 'timeout`
+;; when the worker does not answer within the timeout (a real ECU
+;; transport stuck mid-command must not freeze the UI thread forever).
+(define (engine thunk [timeout-s DEFAULT-ENGINE-TIMEOUT-SECONDS])
+  (define reply (make-async-channel 1))
+  (async-channel-put engine-requests (list thunk reply))
+  (define v (sync/timeout timeout-s reply))
+  (cond
+    [(not v)
+     (raise (make-exn:fail:xcp (format "vernier: engine did not answer within ~a s" timeout-s)
+                               (current-continuation-marks) 'timeout "timeout"))]
+    [(eq? (car v) 'ok) (cdr v)]
+    [else (raise (cdr v))]))
+
+;; One session per process: boot loads the demo description so the first
+;; run has a story to tell (family pattern: sample boots with the app).
+;; VERNIER_BOOT_A2L points the boot at another description file.
+(define (boot-path)
+  (define override (getenv "VERNIER_BOOT_A2L"))
+  (if (and override (file-exists? override))
+      override
+      (path->string demo-a2l-path)))
+
+;; Worker-side: the session is created lazily on the worker thread, so
+;; its ECU and reader threads inherit the engine custodian.
+(define (current-session)
+  (or (unbox state-box)
+      (let ([sess (open-a2l (boot-path))])
+        (set-box! state-box sess)
+        sess)))
+
+(define (replace-session! sess)
+  (define old (unbox state-box))
+  (when old
+    (stop-virtual-ecu! (session-ecu old))
+    ;; The old client's reader thread outlives its ECU otherwise.
+    (with-handlers ([exn:fail? (lambda (_) (void))])
+      (xcp-stop-reader! (session-client old))))
+  (set-box! state-box sess)
+  sess)
+
+(define (open-a2l! path)
+  ;; Callers hand over strings (routes, agent faces); normalise to a path.
+  (define given (if (string? path) (string->path path) path))
+  (define full (if (relative-path? given) (path->complete-path given) given))
+  (unless (file-exists? full)
+    (raise (exn:fail:vernier "vernier: file missing" (current-continuation-marks) 'err-file-missing (path->string full))))
+  (replace-session! (open-a2l (path->string full))))
+
+;; ---- typed routes ----------------------------------------------------------------
+
+(define-api-routes api
+  [(GET "api/health" #:returns (grecord "Health" "ok" GString
+                                         "version" GString))
+   (health)
+   (hasheq 'ok #t 'version app-version)]
+
+  [(POST "api/app/meta" #:returns GValue)
+   (app-meta [lang GString "en"])
+   (hasheq 'ok #t 'name (s (norm-lang lang) 'app-name) 'version app-version)]
+
+  [(POST "api/i18n/strings" #:returns GValue)
+   (i18n-strings [lang GString "en"])
+   (strings-for (norm-lang lang))]
+
+  ;; ---- description -------------------------------------------------------
+  [(POST "api/a2l/state" #:returns GValue)
+   (a2l-state [lang GString "en"])
+   (guard (norm-lang lang) (lambda () (model-summary (current-session))))]
+
+  [(POST "api/a2l/open" #:returns GValue)
+   (a2l-open [path GString ""] [lang GString "en"])
+   (guard (norm-lang lang)
+     (lambda ()
+       (if (zero? (string-length path))
+           (hasheq 'ok #t 'cancelled #t)
+           (begin
+             (open-a2l! path)
+             (hasheq 'ok #t 'opened #t 'state (model-summary (current-session)))))))]
+
+  [(POST "api/a2l/demo" #:returns GValue)
+   (a2l-demo [lang GString "en"])
+   (guard (norm-lang lang)
+     (lambda ()
+       (open-a2l! (path->string demo-a2l-path))
+       (hasheq 'ok #t 'opened #t 'state (model-summary (current-session)))))]
+
+  [(POST "api/measurements" #:returns GValue)
+   (measurements [lang GString "en"])
+   (guard (norm-lang lang) (lambda () (measurements-json (current-session))))]
+
+  [(POST "api/measurement/read" #:returns GValue)
+   (measurement-get [name GString] [page GString "work"] [lang GString "en"])
+   (guard (norm-lang lang) (lambda () (measurement-read (current-session) name page)))]
+
+  [(POST "api/characteristics" #:returns GValue)
+   (characteristics [lang GString "en"])
+   (guard (norm-lang lang) (lambda () (characteristics-json (current-session))))]
+
+  [(POST "api/characteristic/read" #:returns GValue)
+   (characteristic-get [name GString] [page GString "work"] [lang GString "en"])
+   (guard (norm-lang lang) (lambda () (characteristic-read (current-session) name page)))]
+
+  [(POST "api/characteristic/write" #:returns GValue)
+   (characteristic-set [name GString] [value GFloat64 0] [values (glist GFloat64) '()] [lang GString "en"])
+   (guard (norm-lang lang)
+     (lambda ()
+       (define r (characteristic-write! (current-session) name value (or values '())))
+       (hash-set r 'state (characteristic-read (current-session) name))))]
+
+  ;; ---- calibration pages -------------------------------------------------------
+  [(POST "api/cal/page" #:returns GValue)
+   (cal-page [lang GString "en"])
+   (guard (norm-lang lang) (lambda () (cal-page-get (current-session))))]
+
+  [(POST "api/cal/page/set" #:returns GValue)
+   (cal-page-switch [segment GInt64 0] [page GInt64 0] [mode GInt64 1] [lang GString "en"])
+   (guard (norm-lang lang)
+     (lambda () (cal-page-set! (current-session) segment page mode)))]
+
+  [(POST "api/cal/copy" #:returns GValue)
+   (cal-page-copy [srcSegment GInt64 0] [srcPage GInt64 0]
+                  [dstSegment GInt64 1] [dstPage GInt64 0] [lang GString "en"])
+   (guard (norm-lang lang)
+     (lambda () (cal-page-copy! (current-session) srcSegment srcPage dstSegment dstPage)))]
+
+  [(POST "api/cal/checksum" #:returns GValue)
+   (cal-checksum-route [name GString] [type GInt64 2] [page GString "work"] [lang GString "en"])
+   (guard (norm-lang lang) (lambda () (cal-checksum (current-session) name type page)))]
+
+  ;; ---- DAQ -----------------------------------------------------------------------
+  [(POST "api/daq/start" #:returns GValue)
+   (daq-start-route [names (glist GString) '()] [prescaler GInt64 10] [lang GString "en"])
+   (guard (norm-lang lang)
+     (lambda () (daq-start! (current-session) (or names '()) (max 1 prescaler))))]
+
+  [(POST "api/daq/stop" #:returns GValue)
+   (daq-stop-route [lang GString "en"])
+   (guard (norm-lang lang) (lambda () (daq-stop! (current-session))))]
+
+  [(POST "api/daq/poll" #:returns GValue)
+   (daq-poll-route [lang GString "en"])
+   (guard (norm-lang lang) (lambda () (daq-poll (current-session))))])
