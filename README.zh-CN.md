@@ -22,7 +22,7 @@
 | 阶段 | 范围 | 状态 |
 | --- | --- | --- |
 | P0 | 引擎：A2L 解析、值转换、XCP 编解码 + 主站、虚拟 ECU（DAQ / 标定页 / 页复制）、会话、Glaze 路由、工作台首屏、验收脚本 | 完成 |
-| P1 | 传输与自动化：XCP on UDP/TCP、headless CLI、MCP stdio 服务器 | 进行中——CLI 与 MCP 面已基于引擎可用；下一步是 UDP/TCP 传输 |
+| P1 | 传输与自动化：XCP on UDP/TCP、headless CLI、MCP stdio 服务器 | 进行中——CLI 与 MCP 面已可用；XCP on UDP 已接入（主端与虚拟从站，`ecu_connect` / `vernier_ecu_connect`）；下一步是 TCP 传输 |
 | P2 | 标定文件：PAR / DCM / HEX 读写、XCP 编程（Flash 擦写）、比较与合并 | 待办 |
 | P3 | 测量文件：MDF 4.x 写出、离线回放、DAQ 配置文件 | 待办 |
 
@@ -54,6 +54,16 @@ racket app/cli.rkt daq_poll
 ```
 
 MCP 客户端通过 stdio 连接 `racket app/mcp.rkt`；工具与上面的操作一一对应。
+
+连接真实 ECU 走 XCP on UDP（ASAM XCP on Ethernet 的帧格式：每个数据报在 XCP 包前面带 LEN/CTR/FILL 四字节头）。`ecu_connect` 保留当前已加载的描述文件（或用 `path` 打开指定的），把主端从虚拟 ECU 切到真实 ECU；`ecu_disconnect` 切回进程内的演示 ECU：
+
+```bash
+racket app/cli.rkt ecu_connect host=192.168.1.10 port=5555
+racket app/cli.rkt ecu_connect path=/path/to/ecu.a2l host=192.168.1.10 port=5555
+racket app/cli.rkt ecu_disconnect
+```
+
+ECU 不应答时返回 `err-xcp`（connect timeout），退出码非零。工作台也暴露同样的路由（`POST api/ecu/connect`、`POST api/ecu/disconnect`）；工作台里的连接对话框是下一步。
 
 ## 文档语言
 

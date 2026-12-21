@@ -29,6 +29,14 @@
     },
     {
       "method": "POST",
+      "path": "/api/ecu/connect"
+    },
+    {
+      "method": "POST",
+      "path": "/api/ecu/disconnect"
+    },
+    {
+      "method": "POST",
       "path": "/api/measurements"
     },
     {
@@ -434,6 +442,61 @@
       {
         "errors": [],
         "name": "daqStop",
+        "parameters": [
+          {
+            "name": "lang",
+            "type": {
+              "kind": "scalar",
+              "name": "String"
+            }
+          }
+        ],
+        "result": {
+          "kind": "scalar",
+          "name": "Value"
+        }
+      },
+      {
+        "errors": [],
+        "name": "ecuConnect",
+        "parameters": [
+          {
+            "name": "path",
+            "type": {
+              "kind": "scalar",
+              "name": "String"
+            }
+          },
+          {
+            "name": "host",
+            "type": {
+              "kind": "scalar",
+              "name": "String"
+            }
+          },
+          {
+            "name": "port",
+            "type": {
+              "kind": "scalar",
+              "name": "Int64"
+            }
+          },
+          {
+            "name": "lang",
+            "type": {
+              "kind": "scalar",
+              "name": "String"
+            }
+          }
+        ],
+        "result": {
+          "kind": "scalar",
+          "name": "Value"
+        }
+      },
+      {
+        "errors": [],
+        "name": "ecuDisconnect",
         "parameters": [
           {
             "name": "lang",

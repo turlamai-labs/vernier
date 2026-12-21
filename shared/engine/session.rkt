@@ -29,6 +29,7 @@
          raise-vernier-error
          boot-session
          open-a2l
+         close-session!
          model-summary
          measurements-json
          characteristics-json
@@ -59,7 +60,10 @@
 ;; ---- session --------------------------------------------------------------------
 
 ;; daq: #f or (hash 'id 'names 'sizes 'timestamp? 'prescaler)
-(struct session (model path ecu client [daq #:mutable]) #:transparent)
+;; ecu: the in-process virtual ECU, or #f when the master talks to a real
+;; ECU over a transport. link: the transport handle to close with the
+;; session (a udp-link, or #f for the in-process link).
+(struct session (model path ecu client link [daq #:mutable]) #:transparent)
 
 ;; ---- demo model ------------------------------------------------------------------
 
@@ -115,20 +119,42 @@
 (define (boot-session)
   (open-a2l (path->string demo-a2l-path)))
 
-(define (open-a2l path)
+;; Without a target the description boots the virtual ECU in-process.
+;; With #:udp (host, port) the same model is served by a real XCP master
+;; over UDP: no local ECU, no simulation, everything read or written
+;; goes to the ECU at that address.
+(define (open-a2l path #:udp [udp #f])
   (define model (parse-a2l-file path))
-  (define ecu (start-virtual-ecu #:size 65536 #:flash-image (demo-flash-bytes 65536)))
-  (demo-sim! ecu)
-  (define client (xcp-connect #:link (virtual-ecu-link ecu)))
-  (session model path ecu client #f))
+  (cond
+    [udp
+     (define ul (make-udp-link (car udp) (cadr udp)))
+     (define client (with-handlers ([exn:fail? (lambda (ex) (udp-link-close! ul) (raise ex))])
+                      (xcp-connect #:link (udp-link-link ul))))
+     (session model path #f client ul #f)]
+    [else
+     (define ecu (start-virtual-ecu #:size 65536 #:flash-image (demo-flash-bytes 65536)))
+     (demo-sim! ecu)
+     (define client (xcp-connect #:link (virtual-ecu-link ecu)))
+     (session model path ecu client #f #f)]))
+
+(define (close-session! sess)
+  (when (session-ecu sess) (stop-virtual-ecu! (session-ecu sess)))
+  (when (session-link sess) (udp-link-close! (session-link sess))))
 
 ;; ---- model views ---------------------------------------------------------------
+
+(define (transport-json sess)
+  (define ul (session-link sess))
+  (if ul
+      (hasheq 'kind "udp" 'host (udp-link-host ul) 'port (udp-link-port ul))
+      (hasheq 'kind "virtual")))
 
 (define (model-summary sess)
   (define m (session-model sess))
   (hasheq 'ok #t
           'path (session-path sess)
           'module (a2l-model-name m)
+          'transport (transport-json sess)
           'description (a2l-model-desc m)
           'measurements (length (a2l-model-measurements m))
           'characteristics (length (a2l-model-characteristics m))
@@ -328,7 +354,11 @@
 
 ;; The flash image as the ECU holds it — what an export or a persistent
 ;; store would receive after a burn.
+;; Only the virtual ECU hands out its flash directly; a real ECU is read
+;; through XCP (cal-checksum on the flash page tells burned from not).
 (define (cal-flash-bytes sess [n 65536])
+  (unless (session-ecu sess)
+    (raise-vernier-error 'err-no-virtual-ecu))
   (virtual-ecu-page-get (session-ecu sess) 1 0 0 (min n 65536)))
 
 ;; ---- DAQ ----------------------------------------------------------------------------

@@ -22,7 +22,7 @@ Online calibration belongs to a closed, seat-licensed toolchain whose automation
 | Phase | Scope | State |
 | --- | --- | --- |
 | P0 | Engine: A2L parser, conversions, XCP codec + master, virtual ECU (DAQ / CAL pages / page copy), session, Glaze routes, workbench first screen, acceptance script | done |
-| P1 | Transports & automation: XCP on UDP/TCP, headless CLI, MCP stdio server | in progress — CLI and MCP faces over the engine exist; UDP/TCP transport next |
+| P1 | Transports & automation: XCP on UDP/TCP, headless CLI, MCP stdio server | in progress — CLI and MCP faces exist; XCP on UDP is in (master and virtual slave, `ecu_connect` / `vernier_ecu_connect`); TCP transport next |
 | P2 | Calibration files: PAR / DCM / HEX read-write, XCP programming (flash erase/write), compare and merge | pending |
 | P3 | Measurement files: MDF 4.x write, offline replay, DAQ configuration files | pending |
 
@@ -54,6 +54,16 @@ racket app/cli.rkt daq_poll
 ```
 
 MCP clients connect to `racket app/mcp.rkt` over stdio; the tools mirror the operations above.
+
+Talking to a real ECU goes over XCP on UDP (ASAM XCP on Ethernet framing: every datagram carries the XCP packet behind a LEN/CTR/FILL header). `ecu_connect` keeps the loaded description — or opens `path` — and points the master at the ECU instead of the virtual slave; `ecu_disconnect` returns to the in-process demo ECU:
+
+```bash
+racket app/cli.rkt ecu_connect host=192.168.1.10 port=5555
+racket app/cli.rkt ecu_connect path=/path/to/ecu.a2l host=192.168.1.10 port=5555
+racket app/cli.rkt ecu_disconnect
+```
+
+An ECU that does not answer fails with `err-xcp` (connect timeout) and a non-zero exit code. The same routes exist for the workbench (`POST api/ecu/connect`, `POST api/ecu/disconnect`); the workbench connect dialog is the next slice.
 
 ## Documentation languages
 
