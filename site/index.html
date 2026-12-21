@@ -1,0 +1,387 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-kit-id="vernier" data-kit-theme-key="vernier-theme">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Vernier — agent 原生、不绑定任何一家的 XCP 在线标定工作台</title>
+    <meta name="description" content="读 A2L 知道 ECU 里有什么，用 XCP 连上去在工作页改标定量、实时采集测量量、核对后烧写进 Flash。内置虚拟 ECU 零硬件起步，无头 CLI 出确定性 JSON。开发预览，尚无安装包。">
+    <link rel="canonical" href="https://vernier.jrtx.site/">
+    <meta name="theme-color" content="#5FA8D3">
+    <meta property="og:type" content="website">
+    <meta property="og:site_name" content="TurLamAI">
+    <meta property="og:title" content="Vernier — agent 原生的 XCP 在线标定工作台">
+    <meta property="og:description" content="A2L 解析、XCP 在线改值、DAQ 采集、页切换与烧写：不绑定任何一家的标定上位机。虚拟 ECU 与 CLI 已实测；开发预览。">
+    <meta property="og:url" content="https://vernier.jrtx.site/">
+    <meta name="twitter:card" content="summary">
+
+    <!-- Theme pre-paint: apply before the stylesheet paints, no flash. -->
+    <script>
+        (function () {
+            var t;
+            try { t = localStorage.getItem('vernier-theme'); } catch (e) { }
+            if (t !== 'dark' && t !== 'light') {
+                t = window.matchMedia && matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+            }
+            document.documentElement.dataset.theme = t;
+        })();
+    </script>
+
+    <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Crect width='100' height='100' rx='24' fill='%235FA8D3'/%3E%3Cpath d='M20 36h60v28H20z' fill='%2310161c'/%3E%3Cpath d='M28 36v10M36 36v7M44 36v10M52 36v7M60 36v10M68 36v7M76 36v10' stroke='%23eeeeee' stroke-width='3'/%3E%3C/svg%3E">
+    <link rel="stylesheet" href="family.css">
+    <link rel="stylesheet" href="site.css"><!-- per-site sections only -->
+    <link rel="preload" href="fonts/newsreader-latin-var.woff2" as="font" type="font/woff2" crossorigin>
+    <link rel="preload" href="fonts/inter-latin-var.woff2" as="font" type="font/woff2" crossorigin>
+    <script src="family.js" defer></script>
+</head>
+
+<body>
+    <header class="kit-nav">
+        <div class="kit-container kit-nav-inner">
+            <a class="kit-brand" href="https://jrtx.site/">
+                <svg class="kit-brand-mark" viewBox="0 0 100 100" aria-hidden="true"><rect width="100" height="100" rx="24" fill="#D97757"/><text x="50" y="72" font-size="64" font-weight="700" text-anchor="middle" fill="#FFFFFF" font-family="Georgia,serif">λ</text></svg>
+                <span>TurLamAI</span>
+            </a>
+            <nav class="kit-nav-links" aria-label="Primary navigation">
+                <a href="#features" data-i18n="nav.features">能力</a>
+                <a href="#workflow" data-i18n="nav.workflow">标定流程</a>
+                <a href="#platform" data-i18n="nav.platform">平台契约</a>
+                <a href="#start" data-i18n="nav.start">从源码运行</a>
+                <a href="https://github.com/turlamai/vernier" data-i18n="nav.github">GitHub</a>
+            </nav>
+            <div class="kit-nav-actions">
+                <div class="kit-lang">
+                    <button class="kit-lang-btn" type="button" aria-haspopup="true" aria-expanded="false">
+                        <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true"><circle cx="8" cy="8" r="6.2"/><path d="M1.8 8h12.4M8 1.8c-4.6 4-4.6 8.4 0 12.4 4.6-4 4.6-8.4 0-12.4z"/></svg>
+                        <span class="kit-lang-current">简体中文</span>
+                    </button>
+                    <ul class="kit-lang-menu">
+                        <li><button type="button" data-kit-lang="zh">简体中文</button></li>
+                        <li><button type="button" data-kit-lang="en">English</button></li>
+                    </ul>
+                </div>
+                <button class="kit-icon-btn kit-theme-toggle" type="button" aria-pressed="false" aria-label="Theme">
+                    <svg class="kit-icon-sun" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><circle cx="10" cy="10" r="4"/><path d="M10 1.5v2M10 16.5v2M1.5 10h2M16.5 10h2M4 4l1.4 1.4M14.6 14.6L16 16M16 4l-1.4 1.4M5.4 14.6L4 16"/></svg>
+                    <svg class="kit-icon-moon" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M16.5 12.2A7 7 0 0 1 7.8 3.5a7 7 0 1 0 8.7 8.7z"/></svg>
+                </button>
+            </div>
+        </div>
+    </header>
+
+    <main>
+        <!-- Hero: input, task, observable result -->
+        <section class="kit-hero" id="overview">
+            <div class="kit-container">
+                <span class="kit-eyebrow" data-i18n="hero.eyebrow">P0 首个闭环已实测 · XCP 在线标定 · A2L · DAQ 采集 · 页切换与烧写</span>
+                <h1><span data-i18n="hero.h1a">标定桌上的卡尺，</span> <span class="kit-accent-word" data-i18n="hero.h1b">不绑定任何一家。</span></h1>
+                <p class="kit-lead" data-i18n="hero.lead">Vernier 是一个 agent 原生、厂商中立的 XCP 在线标定工作台。读 A2L 描述知道 ECU 里有什么，用 XCP 连上去在工作页改标定量、实时采集测量量，核对之后烧写进 Flash。首个闭环已经跑通并进 CI：内置虚拟 ECU 让整条流程不接任何硬件就能运行。真实 ECU 的 UDP/TCP 传输、标定文件读写与安装包随后落地。</p>
+                <div class="kit-btn-row">
+                    <a class="kit-btn kit-btn--primary" href="https://github.com/turlamai/vernier">
+                        <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M10 2.5v10M6 9l4 4 4-4M3.5 16.5h13"/></svg>
+                        <span data-i18n="hero.cta-primary">查看源码与开发进展</span>
+                    </a>
+                    <a class="kit-btn kit-btn--secondary" href="https://jrtx.site/software/" data-i18n="hero.cta-secondary">返回产品目录</a>
+                </div>
+                <p class="kit-hero-meta"><span class="kit-badge" data-i18n="hero.badge">开发预览 · 尚无安装包 · AGPL-3.0 · Racket + C</span></p>
+
+                <div class="hero-visual">
+                    <div class="code-window">
+                        <div class="window-header">
+                            <div class="window-controls" aria-hidden="true"><span class="traffic-light close"></span><span class="traffic-light minimize"></span><span class="traffic-light maximize"></span></div>
+                            <div class="window-title" data-i18n="hero.term-title">vernier — 真实命令与输出</div>
+                        </div>
+                        <div class="code-body"><span class="prompt">$</span> <span class="cmd">racket app/cli.rkt a2l_demo</span>
+{"ok":<span class="str">true</span>,"result":{"module":"<span class="flag">DemoECU</span>","measurements":6,"characteristics":6,
+            "compuMethods":11,"groups":1,"daq":{"running":false}, …}
+
+<span class="prompt">$</span> <span class="cmd">racket app/cli.rkt characteristic_read</span> <span class="dim">name=Demo.gain page=work</span>
+{"ok":<span class="str">true</span>,"result":{"name":"Demo.gain","page":"work","dims":[1,1],
+            "cells":[[{"raw":100,"phys":1.0,"text":" 1.00"}]]}}
+
+<span class="prompt">$</span> <span class="cmd">racket app/cli.rkt cal_checksum</span> <span class="dim">name=Demo.gain page=flash</span>
+{"ok":<span class="str">true</span>,"result":{"name":"Demo.gain","page":"flash","type":2,"checksum":1078508636}}</div>
+                    </div>
+                </div>
+                <p class="kit-hero-meta"><span class="kit-badge" data-i18n="hero.term-caption">真实命令与真实输出（长行折行展示）；同一个虚拟 ECU 下，这些数字每次都一样——测试和验收脚本都钉住了这一点。</span></p>
+            </div>
+        </section>
+
+        <!-- Story: one concrete outcome with the real workbench -->
+        <section class="kit-section kit-section--tight" id="workflow" aria-labelledby="story-title">
+            <div class="kit-container kit-story">
+                <div>
+                    <span class="kit-kicker" data-i18n="story.eyebrow">标定流程</span>
+                    <h2 class="kit-h2" id="story-title" data-i18n="story.title">改增益，扭矩跟着变。</h2>
+                    <p class="kit-lead" data-i18n="story.lead">加载一份 A2L，左侧导航列出全部测量量和标定量。勾选测量量就开始采集；点开一个标定量，按它本来的形状编辑——标量是一个输入框，曲线是一列轴点，Map 表是一张网格。写入后旁边显示对应的原始值，核对一下，再烧写到 Flash。</p>
+                    <dl class="kit-facts">
+                        <div><dt data-i18n="story.fact1.k">可用性</dt><dd data-i18n="story.fact1.v">开发预览。P0 引擎通过 CI：50 项测试，真实 WebView 里的 8 项验收。</dd></div>
+                        <div><dt data-i18n="story.fact2.k">数据</dt><dd data-i18n="story.fact2.v">A2L 只在本机读取；标定值经 XCP 直接写进 ECU，不经过任何中间服务。</dd></div>
+                        <div><dt data-i18n="story.fact3.k">采集</dt><dd data-i18n="story.fact3.v">DAQ 帧带时间戳，按预设分频采集；数据只在内存和本机，不上传。</dd></div>
+                    </dl>
+                </div>
+                <figure class="kit-showcase">
+                    <div class="kit-showcase-media">
+                        <img src="workbench-demo.png" width="1418" height="844" alt="Vernier 工作台截图：左侧导航选中 Demo.gain，右侧测量表正在采集 6 个信号，下方编辑器显示该标定量的物理值 1 与原始值 100。" data-i18n-attr="alt" data-i18n="story.alt" loading="lazy">
+                    </div>
+                    <figcaption data-i18n="story.caption">真实构建截图：Windows、Racket 9.3、系统 WebView，运行示例描述 examples/demo.a2l 上的虚拟 ECU（验收脚本 verify.rkt 抓取）。</figcaption>
+                </figure>
+            </div>
+        </section>
+
+        <!-- Features -->
+        <section class="kit-section" id="features">
+            <div class="kit-container">
+                <span class="kit-kicker" data-i18n="features.eyebrow">它做什么</span>
+                <h2 class="kit-h2"><span data-i18n="features.t1">首个闭环已实测，</span> <span class="kit-accent-word" data-i18n="features.t2">三期随后落地。</span></h2>
+                <p class="kit-lead" data-i18n="features.lead">P1 传输与自动化、P2 标定文件与烧写编程、P3 测量文件与回放——每一期都以实测证据收口；下面是已经能跑的部分。</p>
+                <div class="kit-grid kit-grid--3" style="margin-top: 44px;">
+                    <div class="kit-card">
+                        <h3 data-i18n="f1.title">描述文件是正本</h3>
+                        <p data-i18n="f1.body">A2L 解析覆盖测量量、标定量、轴、记录布局与计算方法（线性、有理函数、插值表、值表等）。工作台里的每个数字都由描述文件推导，并经 ECU 自己的公式换算回物理值。</p>
+                    </div>
+                    <div class="kit-card">
+                        <h3 data-i18n="f2.title">标准 XCP，不绑定任何一家</h3>
+                        <p data-i18n="f2.body">ASAM XCP 命令编解码是纯 Racket、逐字节精确：连接、读写、标定页切换与复制、DAQ 配置、校验和全是标准命令，能对接任何合规的从站。</p>
+                    </div>
+                    <div class="kit-card">
+                        <h3 data-i18n="f3.title">虚拟 ECU，零硬件起步</h3>
+                        <p data-i18n="f3.body">内置 64 KB 内存的虚拟从站，有工作页、参考页和 Flash 三页，带 DAQ 数据流与一个会跟着标定量变化的仿真模型。整条闭环不接任何硬件就能跑、就能进 CI。</p>
+                    </div>
+                    <div class="kit-card">
+                        <h3 data-i18n="f4.title">标定是一套流程</h3>
+                        <p data-i18n="f4.body">值先改在内存中的工作页，参考页保存 ECU 启动时的值，Flash 保存掉电不丢的值。烧写、恢复和校验和比对让每一步都可验证，不会出现“改了但不知道有没有生效”。</p>
+                    </div>
+                    <div class="kit-card">
+                        <h3 data-i18n="f5.title">看得见、改得了的工作台</h3>
+                        <p data-i18n="f5.body">描述导航、实时测量表、标量 / 曲线 / Map 表编辑器、页操作条。暗色默认、亮色成对，中英文共用同一套文案表；验收脚本在真实 WebView 里无点击跑完 8 项判定（verify.rkt）。</p>
+                    </div>
+                    <div class="kit-card">
+                        <h3 data-i18n="f6.title">agent 原生，不发明第二门语言</h3>
+                        <p data-i18n="f6.body">无头 CLI 与 MCP 服务器驱动和桌面工作台同一个 Racket 引擎：读值、写值、切页、校验和、DAQ 都是同一个操作表；输出确定性 JSON，退出码不撒谎，失败带稳定的错误键。</p>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <!-- Platform contract -->
+        <section class="kit-section kit-section--alt" id="platform">
+            <div class="kit-container">
+                <span class="kit-kicker" data-i18n="platform.eyebrow">平台契约</span>
+                <h2 class="kit-h2"><span data-i18n="platform.t1">矩阵只由</span> <span class="kit-accent-word" data-i18n="platform.t2">实测扩行。</span></h2>
+                <p class="kit-lead" data-i18n="platform.lead">声明 Linux / macOS / Windows，共享同一个虚拟 ECU 的无硬件路径；每一条真实 ECU 传输支持都要带实测证据才会出现在矩阵里。</p>
+                <table class="support-table" style="margin-top: 34px;">
+                    <tr><th data-i18n="pf.desktop">桌面端</th><td data-i18n="pf.desktop-v">Glaze 系统 WebView 工作台 + 纯 Racket 领域引擎（50 项测试；真实 WebView 8 项验收）</td></tr>
+                    <tr><th data-i18n="pf.platforms">平台</th><td data-i18n="pf.platforms-v">Linux / macOS / Windows 共享虚拟 ECU 无硬件路径；真实 ECU 的 UDP / TCP 传输随 P1，上表前先实测</td></tr>
+                    <tr><th data-i18n="pf.input">输入</th><td data-i18n="pf.input-v">A2L（ASAP 2）描述文件；PAR / DCM / HEX 标定文件随 P2</td></tr>
+                    <tr><th data-i18n="pf.automation">自动化</th><td data-i18n="pf.automation-v">无头 CLI 与 MCP：读值 / 写值 / 页切换 / 校验和 / DAQ，确定性 JSON 与稳定退出码；?connect=1 与 ?char= 引导参数驱动首启验收</td></tr>
+                    <tr><th data-i18n="pf.license">许可</th><td data-i18n="pf.license-v">AGPL-3.0，无收费门禁</td></tr>
+                    <tr><th data-i18n="pf.milestone">里程碑</th><td data-i18n="pf.milestone-v">P0 已实测：A2L 解析、值转换、XCP 编解码与主站、虚拟 ECU（DAQ / 标定页 / 页复制）、会话层、工作台首屏、验收脚本、CLI 与 MCP agent 面；P1 UDP / TCP 传输、P2 标定文件与烧写编程、P3 MDF 写出与离线回放、安装包随后</td></tr>
+                </table>
+                <div class="callout" style="margin-top: 34px;">
+                    <p data-i18n="pf.callout">当前没有可下载的安装包，也还没有连接真实 ECU 的传输层。工作台可从源码运行（Racket 9.3），虚拟 ECU 与 CLI 无需任何硬件。声明即承诺：未实测的能力不上本页。</p>
+                </div>
+            </div>
+        </section>
+
+        <!-- Getting started -->
+        <section class="kit-section" id="start">
+            <div class="kit-container">
+                <span class="kit-kicker" data-i18n="start.eyebrow">从源码运行</span>
+                <h2 class="kit-h2"><span data-i18n="start.t1">三步坐进</span> <span class="kit-accent-word" data-i18n="start.t2">标定闭环。</span></h2>
+                <div class="kit-steps" style="margin-top: 44px;">
+                    <div class="kit-step">
+                        <h3 data-i18n="start.s1.title">拉源码、装依赖</h3>
+                        <p data-i18n="start.s1.body">git clone turlamai/vernier；raco pkg 安装 glaze 一个依赖（README 里有逐条命令与版本 pin），raco make main.rkt。</p>
+                    </div>
+                    <div class="kit-step">
+                        <h3 data-i18n="start.s2.title">打开工作台</h3>
+                        <p data-i18n="start.s2.body">racket main.rkt 启动桌面工作台：点“加载演示”，勾选测量量开始采集，点开 Demo.gain 改一个增益，看计算出的扭矩随之变化，再核对、烧写。</p>
+                    </div>
+                    <div class="kit-step">
+                        <h3 data-i18n="start.s3.title">试试 agent 面</h3>
+                        <p data-i18n="start.s3.body">racket app/cli.rkt a2l_demo / characteristic_write / cal_checksum / daq_start / daq_poll——确定性 JSON、退出码不撒谎；50 项测试可用 raco test 一键复跑。</p>
+                    </div>
+                </div>
+                <div class="start-links">
+                    <a href="https://github.com/turlamai/vernier" data-i18n="start.link-repo">GitHub 仓库 →</a>
+                    <a class="lang-zh" href="https://github.com/turlamai/vernier/blob/main/README.zh-CN.md" data-i18n="start.link-readme">中文 README →</a>
+                    <a class="lang-en" href="https://github.com/turlamai/vernier/blob/main/README.md" data-i18n="start.link-readme">README →</a>
+                </div>
+            </div>
+        </section>
+    </main>
+
+    <footer class="kit-footer">
+        <div class="kit-container">
+            <div class="kit-footer-grid">
+                <div>
+                    <a class="kit-brand" href="https://jrtx.site/">
+                        <svg class="kit-brand-mark" viewBox="0 0 100 100" aria-hidden="true"><rect width="100" height="100" rx="24" fill="#D97757"/><text x="50" y="72" font-size="64" font-weight="700" text-anchor="middle" fill="#FFFFFF" font-family="Georgia,serif">λ</text></svg>
+                        <span>Vernier</span>
+                    </a>
+                    <p class="kit-footer-tagline" data-i18n="footer.tagline">agent 原生、不绑定任何一家的 XCP 在线标定工作台。</p>
+                </div>
+                <div>
+                    <h4 data-i18n="footer.product">产品</h4>
+                    <ul>
+                        <li><a href="#features" data-i18n="nav.features">能力</a></li>
+                        <li><a href="#platform" data-i18n="nav.platform">平台契约</a></li>
+                        <li><a href="https://github.com/turlamai/vernier/releases" data-i18n="footer.releases">版本发布</a></li>
+                    </ul>
+                </div>
+                <div>
+                    <h4 data-i18n="footer.family">家族</h4>
+                    <ul>
+                        <li><a href="https://jrtx.site/software/" data-i18n="footer.portal">全部产品</a></li>
+                        <li><a href="https://flashpilot.jrtx.site/">FlashPilot</a></li>
+                        <li><a href="https://canal.jrtx.site/">Canal</a></li>
+                        <li><a href="https://glaze.jrtx.site/">Glaze</a></li>
+                    </ul>
+                </div>
+                <div>
+                    <h4 data-i18n="footer.legal">条款</h4>
+                    <ul>
+                        <li><a href="https://github.com/turlamai/vernier/blob/main/LICENSE" data-i18n="footer.license">AGPL-3.0</a></li>
+                        <li><a href="https://github.com/turlamai/vernier" data-i18n="nav.github">GitHub</a></li>
+                    </ul>
+                </div>
+            </div>
+            <div class="kit-footer-bottom">
+                <span data-i18n="footer.copyright">© 2026 TurLamAI · Vernier · 本地优先，隐私默认。</span>
+                <span class="kit-mono">site-kit v1.1.1</span>
+            </div>
+        </div>
+    </footer>
+
+    <!-- Dictionaries: zh canonical, en complete. -->
+    <script type="application/json" id="kit-i18n">
+    {
+        "zh": {
+            "nav.features": "能力", "nav.workflow": "标定流程", "nav.platform": "平台契约", "nav.start": "从源码运行", "nav.github": "GitHub",
+            "hero.eyebrow": "P0 首个闭环已实测 · XCP 在线标定 · A2L · DAQ 采集 · 页切换与烧写",
+            "hero.h1a": "标定桌上的卡尺，",
+            "hero.h1b": "不绑定任何一家。",
+            "hero.lead": "Vernier 是一个 agent 原生、厂商中立的 XCP 在线标定工作台。读 A2L 描述知道 ECU 里有什么，用 XCP 连上去在工作页改标定量、实时采集测量量，核对之后烧写进 Flash。首个闭环已经跑通并进 CI：内置虚拟 ECU 让整条流程不接任何硬件就能运行。真实 ECU 的 UDP/TCP 传输、标定文件读写与安装包随后落地。",
+            "hero.cta-primary": "查看源码与开发进展",
+            "hero.cta-secondary": "返回产品目录",
+            "hero.badge": "开发预览 · 尚无安装包 · AGPL-3.0 · Racket + C",
+            "hero.term-title": "vernier — 真实命令与输出",
+            "hero.term-caption": "真实命令与真实输出（长行折行展示）；同一个虚拟 ECU 下，这些数字每次都一样——测试和验收脚本都钉住了这一点。",
+            "story.eyebrow": "标定流程",
+            "story.title": "改增益，扭矩跟着变。",
+            "story.lead": "加载一份 A2L，左侧导航列出全部测量量和标定量。勾选测量量就开始采集；点开一个标定量，按它本来的形状编辑——标量是一个输入框，曲线是一列轴点，Map 表是一张网格。写入后旁边显示对应的原始值，核对一下，再烧写到 Flash。",
+            "story.fact1.k": "可用性", "story.fact1.v": "开发预览。P0 引擎通过 CI：50 项测试，真实 WebView 里的 8 项验收。",
+            "story.fact2.k": "数据", "story.fact2.v": "A2L 只在本机读取；标定值经 XCP 直接写进 ECU，不经过任何中间服务。",
+            "story.fact3.k": "采集", "story.fact3.v": "DAQ 帧带时间戳，按预设分频采集；数据只在内存和本机，不上传。",
+            "story.alt": "Vernier 工作台截图：左侧导航选中 Demo.gain，右侧测量表正在采集 6 个信号，下方编辑器显示该标定量的物理值 1 与原始值 100。",
+            "story.caption": "真实构建截图：Windows、Racket 9.3、系统 WebView，运行示例描述 examples/demo.a2l 上的虚拟 ECU（验收脚本 verify.rkt 抓取）。",
+            "features.eyebrow": "它做什么",
+            "features.t1": "首个闭环已实测，",
+            "features.t2": "三期随后落地。",
+            "features.lead": "P1 传输与自动化、P2 标定文件与烧写编程、P3 测量文件与回放——每一期都以实测证据收口；下面是已经能跑的部分。",
+            "f1.title": "描述文件是正本",
+            "f1.body": "A2L 解析覆盖测量量、标定量、轴、记录布局与计算方法（线性、有理函数、插值表、值表等）。工作台里的每个数字都由描述文件推导，并经 ECU 自己的公式换算回物理值。",
+            "f2.title": "标准 XCP，不绑定任何一家",
+            "f2.body": "ASAM XCP 命令编解码是纯 Racket、逐字节精确：连接、读写、标定页切换与复制、DAQ 配置、校验和全是标准命令，能对接任何合规的从站。",
+            "f3.title": "虚拟 ECU，零硬件起步",
+            "f3.body": "内置 64 KB 内存的虚拟从站，有工作页、参考页和 Flash 三页，带 DAQ 数据流与一个会跟着标定量变化的仿真模型。整条闭环不接任何硬件就能跑、就能进 CI。",
+            "f4.title": "标定是一套流程",
+            "f4.body": "值先改在内存中的工作页，参考页保存 ECU 启动时的值，Flash 保存掉电不丢的值。烧写、恢复和校验和比对让每一步都可验证，不会出现“改了但不知道有没有生效”。",
+            "f5.title": "看得见、改得了的工作台",
+            "f5.body": "描述导航、实时测量表、标量 / 曲线 / Map 表编辑器、页操作条。暗色默认、亮色成对，中英文共用同一套文案表；验收脚本在真实 WebView 里无点击跑完 8 项判定（verify.rkt）。",
+            "f6.title": "agent 原生，不发明第二门语言",
+            "f6.body": "无头 CLI 与 MCP 服务器驱动和桌面工作台同一个 Racket 引擎：读值、写值、切页、校验和、DAQ 都是同一个操作表；输出确定性 JSON，退出码不撒谎，失败带稳定的错误键。",
+            "platform.eyebrow": "平台契约",
+            "platform.t1": "矩阵只由",
+            "platform.t2": "实测扩行。",
+            "platform.lead": "声明 Linux / macOS / Windows，共享同一个虚拟 ECU 的无硬件路径；每一条真实 ECU 传输支持都要带实测证据才会出现在矩阵里。",
+            "pf.desktop": "桌面端", "pf.desktop-v": "Glaze 系统 WebView 工作台 + 纯 Racket 领域引擎（50 项测试；真实 WebView 8 项验收）",
+            "pf.platforms": "平台", "pf.platforms-v": "Linux / macOS / Windows 共享虚拟 ECU 无硬件路径；真实 ECU 的 UDP / TCP 传输随 P1，上表前先实测",
+            "pf.input": "输入", "pf.input-v": "A2L（ASAP 2）描述文件；PAR / DCM / HEX 标定文件随 P2",
+            "pf.automation": "自动化", "pf.automation-v": "无头 CLI 与 MCP：读值 / 写值 / 页切换 / 校验和 / DAQ，确定性 JSON 与稳定退出码；?connect=1 与 ?char= 引导参数驱动首启验收",
+            "pf.license": "许可", "pf.license-v": "AGPL-3.0，无收费门禁",
+            "pf.milestone": "里程碑", "pf.milestone-v": "P0 已实测：A2L 解析、值转换、XCP 编解码与主站、虚拟 ECU（DAQ / 标定页 / 页复制）、会话层、工作台首屏、验收脚本、CLI 与 MCP agent 面；P1 UDP / TCP 传输、P2 标定文件与烧写编程、P3 MDF 写出与离线回放、安装包随后",
+            "pf.callout": "当前没有可下载的安装包，也还没有连接真实 ECU 的传输层。工作台可从源码运行（Racket 9.3），虚拟 ECU 与 CLI 无需任何硬件。声明即承诺：未实测的能力不上本页。",
+            "start.eyebrow": "从源码运行",
+            "start.t1": "三步坐进",
+            "start.t2": "标定闭环。",
+            "start.s1.title": "拉源码、装依赖",
+            "start.s1.body": "git clone turlamai/vernier；raco pkg 安装 glaze 一个依赖（README 里有逐条命令与版本 pin），raco make main.rkt。",
+            "start.s2.title": "打开工作台",
+            "start.s2.body": "racket main.rkt 启动桌面工作台：点“加载演示”，勾选测量量开始采集，点开 Demo.gain 改一个增益，看计算出的扭矩随之变化，再核对、烧写。",
+            "start.s3.title": "试试 agent 面",
+            "start.s3.body": "racket app/cli.rkt a2l_demo / characteristic_write / cal_checksum / daq_start / daq_poll——确定性 JSON、退出码不撒谎；50 项测试可用 raco test 一键复跑。",
+            "start.link-repo": "GitHub 仓库 →",
+            "start.link-readme": "中文 README →",
+            "footer.tagline": "agent 原生、不绑定任何一家的 XCP 在线标定工作台。",
+            "footer.product": "产品", "footer.family": "家族", "footer.legal": "条款",
+            "footer.releases": "版本发布", "footer.portal": "全部产品", "footer.license": "AGPL-3.0",
+            "footer.copyright": "© 2026 TurLamAI · Vernier · 本地优先，隐私默认。"
+        },
+        "en": {
+            "nav.features": "Capabilities", "nav.workflow": "Calibration loop", "nav.platform": "Platform contract", "nav.start": "Run from source", "nav.github": "GitHub",
+            "hero.eyebrow": "P0 first loop measured · XCP online calibration · A2L · live values · DAQ · pages and burn",
+            "hero.h1a": "The calliper on the calibration bench,",
+            "hero.h1b": "owned by no vendor.",
+            "hero.lead": "Vernier is an agent-native, vendor-neutral XCP calibration workbench. It reads the A2L description to know what lives in the ECU, connects over XCP to change characteristics on a working page and stream measurements, then burns the values to flash once they check out. The first loop runs and is in CI: a built-in virtual ECU makes the whole flow run without any hardware. Real-ECU UDP/TCP transports, calibration files and installers land next.",
+            "hero.cta-primary": "Source and development status",
+            "hero.cta-secondary": "Back to the catalog",
+            "hero.badge": "Development preview · no installer yet · AGPL-3.0 · Racket + C",
+            "hero.term-title": "vernier — real commands and output",
+            "hero.term-caption": "Real commands, real output (long lines wrapped for display); on the same virtual ECU these numbers are identical every time — the tests and the acceptance script pin that.",
+            "story.eyebrow": "Calibration loop",
+            "story.title": "Change a gain, watch the torque follow.",
+            "story.lead": "Load an A2L and the navigator lists every measurement and characteristic. Tick measurements to stream them; open a characteristic and edit it in its own shape — a scalar is one field, a curve a column of axis points, a map a grid. After a write the raw value shows beside the physical one; check it, then burn it to flash.",
+            "story.fact1.k": "Availability", "story.fact1.v": "Development preview. The P0 engine passes CI: 50 tests and 8 verdicts in the real WebView.",
+            "story.fact2.k": "Data", "story.fact2.v": "The A2L is read locally only; calibration values go straight to the ECU over XCP through no intermediate service.",
+            "story.fact3.k": "Acquisition", "story.fact3.v": "DAQ frames carry timestamps and sample at the configured prescaler; data stays in memory and on this machine.",
+            "story.alt": "Vernier workbench screenshot: Demo.gain selected in the navigator, the measurement table streaming six signals on the right, the editor below showing the physical value 1 and the raw value 100.",
+            "story.caption": "Real build screenshot: Windows, Racket 9.3, system WebView, running the virtual ECU of the sample description examples/demo.a2l (captured by the acceptance script verify.rkt).",
+            "features.eyebrow": "What it does",
+            "features.t1": "The first loop is measured;",
+            "features.t2": "three phases follow.",
+            "features.lead": "P1 transports and automation, P2 calibration files and flash programming, P3 measurement files and replay — every phase closes on measured evidence. Below is what already runs.",
+            "f1.title": "The description is the truth",
+            "f1.body": "The A2L parser covers measurements, characteristics, axes, record layouts and conversions (linear, rational, interpolated and value tables). Every number in the workbench derives from the description and converts back to physical units through the ECU's own formulas.",
+            "f2.title": "Standard XCP, owned by no vendor",
+            "f2.body": "The ASAM XCP codec is pure Racket and byte-exact: connect, read and write, calibration page switch and copy, DAQ setup and checksums are all standard commands, so any compliant slave works.",
+            "f3.title": "Virtual ECU, zero hardware",
+            "f3.body": "A built-in virtual slave with 64 KB of memory, working, reference and flash pages, a DAQ stream and a simulation model that follows the calibration. The whole loop runs — and CI-tests — without hardware on the bench.",
+            "f4.title": "Calibration is a procedure",
+            "f4.body": "Values change on a working page in RAM; the reference page holds what the ECU booted with; flash holds what survives a power cycle. Burn, restore and a checksum comparison make every step verifiable — no more “changed, but did it take?”.",
+            "f5.title": "A workbench you can see and change",
+            "f5.body": "Description navigator, live measurement table, scalar / curve / map editor and page strip. Dark by default with a light pair, Chinese and English from one string table; the acceptance script runs 8 verdicts in the real WebView without a click (verify.rkt).",
+            "f6.title": "Agent-native, no second language",
+            "f6.body": "The headless CLI and the MCP server drive the same Racket engine as the desktop workbench: read, write, switch pages, checksum and DAQ are one operation table; deterministic JSON, exit codes that never lie, stable error keys on failure.",
+            "platform.eyebrow": "Platform contract",
+            "platform.t1": "The matrix only grows",
+            "platform.t2": "by measurement.",
+            "platform.lead": "Linux, macOS and Windows are declared, all sharing the virtual-ECU no-hardware path; every real-ECU transport must carry measured evidence before it appears in the matrix.",
+            "pf.desktop": "Desktop", "pf.desktop-v": "Glaze system-WebView workbench + a pure-Racket domain engine (50 tests; 8 verdicts in the real WebView)",
+            "pf.platforms": "Platforms", "pf.platforms-v": "Linux / macOS / Windows share the virtual-ECU no-hardware path; real-ECU UDP / TCP transports come with P1, measured before they are listed",
+            "pf.input": "Input", "pf.input-v": "A2L (ASAP 2) description files; PAR / DCM / HEX calibration files with P2",
+            "pf.automation": "Automation", "pf.automation-v": "Headless CLI and MCP: read / write / page switch / checksum / DAQ with deterministic JSON and stable exit codes; the ?connect=1 and ?char= bootstrap queries drive first-run acceptance",
+            "pf.license": "License", "pf.license-v": "AGPL-3.0, no paid gate",
+            "pf.milestone": "Milestone", "pf.milestone-v": "P0 measured: A2L parsing, value conversion, XCP codec and master, virtual ECU (DAQ / calibration pages / page copy), session layer, first workbench screen, acceptance script, CLI and MCP agent faces; P1 UDP / TCP transports, P2 calibration files and flash programming, P3 MDF writing and offline replay, and installers follow",
+            "pf.callout": "There is no downloadable installer yet, and no transport for a real ECU yet. The workbench runs from source (Racket 9.3); the virtual ECU and the CLI need no hardware. Declaration is commitment: nothing unmeasured appears on this page.",
+            "start.eyebrow": "Run from source",
+            "start.t1": "Three steps into",
+            "start.t2": "the calibration loop.",
+            "start.s1.title": "Clone and install",
+            "start.s1.body": "git clone turlamai/vernier; install the one dependency (glaze) with raco pkg — the README carries the command with its version pin — then raco make main.rkt.",
+            "start.s2.title": "Open the workbench",
+            "start.s2.body": "racket main.rkt starts the desktop workbench: click “Load demo”, tick measurements to stream them, open Demo.gain, change the gain and watch the computed torque follow; then check it and burn.",
+            "start.s3.title": "Try the agent face",
+            "start.s3.body": "racket app/cli.rkt a2l_demo / characteristic_write / cal_checksum / daq_start / daq_poll — deterministic JSON, exit codes that never lie; all 50 tests re-run with one raco test.",
+            "start.link-repo": "GitHub repository →",
+            "start.link-readme": "README →",
+            "footer.tagline": "The agent-native, vendor-neutral XCP calibration workbench.",
+            "footer.product": "Product", "footer.family": "Family", "footer.legal": "Legal",
+            "footer.releases": "Releases", "footer.portal": "All products", "footer.license": "AGPL-3.0",
+            "footer.copyright": "© 2026 TurLamAI · Vernier · Local-first, private by default."
+        }
+    }
+    </script>
+</body>
+
+</html>
