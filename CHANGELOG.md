@@ -6,7 +6,7 @@ semver.
 
 ## [0.1.0]
 
-Project skeleton established at 立项 (project initiation).
+Project skeleton established at project initiation (立项).
 
 ### Added
 
