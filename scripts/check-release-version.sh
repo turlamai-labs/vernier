@@ -1,7 +1,7 @@
 #!/bin/sh
 # Release version consistency: VERSION file == engine app-version ==
 # CHANGELOG head section, and (when releasing) the tag too. Family
-# pattern (termpilot/canal). Mirrors the release.yml validate logic so
+# pattern (patchbay/canal). Mirrors the release.yml validate logic so
 # the contract runs on every push/PR instead of only at tag time. An
 # annotated tag v<version> is the only release trigger.
 set -eu
