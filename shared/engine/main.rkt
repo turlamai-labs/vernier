@@ -37,7 +37,9 @@
          ;; `engine` exactly like the routes do.
          engine
          current-session
+         session-path
          open-a2l!
+         connect-ecu!
          demo-a2l-file
          raise-vernier-error
          open-a2l
@@ -171,20 +173,31 @@
 (define (replace-session! sess)
   (define old (unbox state-box))
   (when old
-    (stop-virtual-ecu! (session-ecu old))
+    (close-session! old)
     ;; The old client's reader thread outlives its ECU otherwise.
     (with-handlers ([exn:fail? (lambda (_) (void))])
       (xcp-stop-reader! (session-client old))))
   (set-box! state-box sess)
   sess)
 
-(define (open-a2l! path)
-  ;; Callers hand over strings (routes, agent faces); normalise to a path.
+(define (resolve-a2l-path path)
   (define given (if (string? path) (string->path path) path))
   (define full (if (relative-path? given) (path->complete-path given) given))
   (unless (file-exists? full)
     (raise (exn:fail:vernier "vernier: file missing" (current-continuation-marks) 'err-file-missing (path->string full))))
-  (replace-session! (open-a2l (path->string full))))
+  (path->string full))
+
+(define (open-a2l! path)
+  ;; Callers hand over strings (routes, agent faces); normalise to a path.
+  (replace-session! (open-a2l (resolve-a2l-path path))))
+
+;; Serves the description over XCP on UDP to the ECU at host:port. The
+;; CONNECT handshake runs here, so a peer that does not answer fails with
+;; an xcp timeout (a stable key the agent faces report as err-xcp).
+(define (connect-ecu! path host port)
+  (unless (and (string? host) (positive? (string-length host)) (exact-positive-integer? port))
+    (raise (exn:fail:vernier "vernier: udp target" (current-continuation-marks) 'err-udp-target (list host port))))
+  (replace-session! (open-a2l (resolve-a2l-path path) #:udp (list host port))))
 
 ;; ---- typed routes ----------------------------------------------------------------
 
@@ -223,6 +236,22 @@
      (lambda ()
        (open-a2l! (path->string demo-a2l-path))
        (hasheq 'ok #t 'opened #t 'state (model-summary (current-session)))))]
+
+  ;; Connect the loaded description to a real ECU over XCP on UDP.
+  [(POST "api/ecu/connect" #:returns GValue)
+   (ecu-connect [path GString ""] [host GString ""] [port GInt64 0] [lang GString "en"])
+   (guard (norm-lang lang)
+     (lambda ()
+       (connect-ecu! (if (zero? (string-length path)) (path->string demo-a2l-path) path) host port)
+       (hasheq 'ok #t 'connected #t 'state (model-summary (current-session)))))]
+
+  ;; Back to the in-process virtual ECU for the loaded description.
+  [(POST "api/ecu/disconnect" #:returns GValue)
+   (ecu-disconnect [lang GString "en"])
+   (guard (norm-lang lang)
+     (lambda ()
+       (open-a2l! (session-path (current-session)))
+       (hasheq 'ok #t 'connected #f 'state (model-summary (current-session)))))]
 
   [(POST "api/measurements" #:returns GValue)
    (measurements [lang GString "en"])

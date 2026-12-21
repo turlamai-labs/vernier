@@ -43,6 +43,15 @@
    (tool-def "vernier_a2l_open"
              "Open an A2L description file by path and boot the virtual ECU for it."
              (schema-of (hasheq 'path (str-schema "A2L file path")) '("path")))
+   (tool-def "vernier_ecu_connect"
+             "Connect the description (the loaded one, or `path`) to a real ECU over XCP on UDP; reads and writes then go to that ECU instead of the virtual one."
+             (schema-of (hasheq 'host (str-schema "ECU host name or IP address")
+                                'port (int-schema "ECU XCP UDP port")
+                                'path (str-schema "A2L file path (default: the loaded description)"))
+                        '("host" "port")))
+   (tool-def "vernier_ecu_disconnect"
+             "Disconnect from the real ECU and boot the virtual ECU for the loaded description again."
+             (schema-of (hasheq) '()))
    (tool-def "vernier_measurements"
              "Every measurement in the description: name, description, address, data type, size, unit and conversion."
              (schema-of (hasheq) '()))

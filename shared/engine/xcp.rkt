@@ -22,20 +22,31 @@
 ;; into segment 1 hands the flash bytes to the on-flash callback (the
 ;; application persists them); the ECU itself never touches the disk.
 ;;
-;; Transport: a virtual in-process link (two async channels). XCP on
-;; TCP/UDP and CAN adapters are later slices; this command layer stays.
+;; Transport: a virtual in-process link (two async channels) or XCP on UDP
+;; (ASAM XCP on Ethernet framing: every datagram carries a 4-byte header
+;; — LEN, CTR, FILL — before the XCP packet). The command layer is shared:
+;; a link is a pair of channels, and the UDP adapters bridge those channels
+;; to a socket on both sides (make-udp-link for the master, the virtual
+;; ECU's #:udp-port for the slave). TCP and CAN adapters are later slices.
 
 (require racket/async-channel
          racket/bytes
          racket/format
          racket/list
-         racket/match)
+         racket/match
+         racket/udp)
 
 (provide (struct-out exn:fail:xcp)
          (struct-out xcp-client)
          (struct-out virtual-ecu)
          xcp-error-name
          make-virtual-link
+         (struct-out udp-link)
+         xcp-eth-frame
+         xcp-eth-unframe
+         make-udp-link
+         udp-link-link
+         udp-link-close!
          xcp-connect
          xcp-command*
          xcp-get-status
@@ -62,6 +73,7 @@
          start-virtual-ecu
          stop-virtual-ecu!
          virtual-ecu-link
+         virtual-ecu-udp-port
          virtual-ecu-mem-set!
          virtual-ecu-mem-get
          virtual-ecu-page-get
@@ -158,6 +170,88 @@
 ;; the master drains it by polling.
 (define (make-virtual-link)
   (cons (make-async-channel 256) (make-async-channel)))
+
+;; ---- XCP on Ethernet framing (UDP) ------------------------------------------
+;;
+;; ASAM XCP on Ethernet puts a 4-byte header in front of every packet:
+;; LEN (2 bytes, big-endian: the length of the XCP packet), CTR (one byte
+;; that increments with every packet a side sends, wrapping at 255) and
+;; FILL (0x00). The counter lets a receiver notice lost datagrams; neither
+;; side acts on it here, the master counts DAQ gaps by timestamps.
+
+(define (xcp-eth-frame packet ctr)
+  (define n (bytes-length packet))
+  (bytes-append (bytes (arithmetic-shift n -8) (bitwise-and n #xFF)
+                       (bitwise-and ctr #xFF) 0)
+                packet))
+
+;; Returns (cons ctr packet) for a well-formed datagram, #f otherwise.
+(define (xcp-eth-unframe bs)
+  (and (>= (bytes-length bs) 5)
+       (let* ([len (+ (* 256 (bytes-ref bs 0)) (bytes-ref bs 1))]
+              [have (- (bytes-length bs) 4)])
+         (and (<= 1 len have)
+              (cons (bytes-ref bs 2) (subbytes bs 4 (+ 4 len)))))))
+
+;; The master side of a UDP link: the same pair of channels the command
+;; layer already uses, bridged to one socket by two threads under a
+;; per-link custodian. Every CTO taken off `to-slave` is framed with the
+;; master counter and sent to the ECU; every datagram received is
+;; unframed and lands on `to-master`, where the master reader sorts it
+;; into a response or a DAQ frame.
+(struct udp-link (to-slave to-master sock host port [ctr #:mutable] [custodian #:mutable])
+  #:transparent)
+
+(define (udp-ctr-next! ul)
+  (define c (udp-link-ctr ul))
+  (set-udp-link-ctr! ul (modulo (add1 c) 256))
+  c)
+
+;; Largest datagram the XCP slave can answer with (MAX_DTO + header),
+;; padded for the UDP/IP headers a receiver never sees but a buffer
+;; should not have to care about.
+(define udp-buffer-size 1500)
+
+(define (make-udp-link host port)
+  (define sock (udp-open-socket))
+  (udp-bind! sock "127.0.0.1" 0)
+  (define to-slave (make-async-channel 256))
+  (define to-master (make-async-channel))
+  (define ul (udp-link to-slave to-master sock host port 0 #f))
+  (define cust (make-custodian engine-custodian))
+  (set-udp-link-custodian! ul cust)
+  (parameterize ([current-custodian cust])
+    (thread
+     (lambda ()
+       (let loop ()
+         (define v (async-channel-get to-slave))
+         (unless (eq? v 'eof)
+           (with-handlers ([exn:fail? void])
+             (udp-send-to sock host port (xcp-eth-frame v (udp-ctr-next! ul))))
+           (loop)))))
+    (thread
+     (lambda ()
+       (define buf (make-bytes udp-buffer-size))
+       (let loop ()
+         (with-handlers ([exn:fail? void])
+           (define-values (n _src-host _src-port) (udp-receive! sock buf))
+           (define framed (xcp-eth-unframe (subbytes buf 0 n)))
+           (when framed (async-channel-put to-master (cdr framed))))
+         (loop)))))
+  ul)
+
+;; The link pair the command layer connects through.
+(define (udp-link-link ul) (cons (udp-link-to-slave ul) (udp-link-to-master ul)))
+
+;; Ends the link: the sender stops, the receiver is shut down with its
+;; custodian (it blocks in recv), then the socket is closed.
+(define (udp-link-close! ul)
+  (async-channel-put (udp-link-to-slave ul) 'eof)
+  (define cust (udp-link-custodian ul))
+  (when cust
+    (custodian-shutdown-all cust)
+    (set-udp-link-custodian! ul #f))
+  (with-handlers ([exn:fail? void]) (udp-close (udp-link-sock ul))))
 
 ;; ---- master ------------------------------------------------------------------
 
@@ -354,7 +448,8 @@
 
 ;; ---- slave ECU ------------------------------------------------------------------
 
-(struct virtual-ecu (size pages mta0 mta1 xcp-page ecu-page daq-lists daq-ptr tick dropped flash-cb sim-cb to-slave to-master thread custodian)
+(struct virtual-ecu (size pages mta0 mta1 xcp-page ecu-page daq-lists daq-ptr tick dropped flash-cb sim-cb to-slave to-master thread custodian
+                        udp-sock udp-peer udp-ctr)
   #:transparent
   #:mutable
   #:extra-constructor-name make-virtual-ecu)
@@ -385,8 +480,19 @@
 
 ;; ---- slave dispatch ------------------------------------------------------------
 
+;; A reply goes back the way the command came: the in-process channel,
+;; or framed and sent to the UDP peer that is currently connected.
 (define (ecu-reply! e dto)
-  (async-channel-put (virtual-ecu-to-master e) dto))
+  (define sock (virtual-ecu-udp-sock e))
+  (cond
+    [(not sock) (async-channel-put (virtual-ecu-to-master e) dto)]
+    [else
+     (define peer (virtual-ecu-udp-peer e))
+     (when peer
+       (define ctr (virtual-ecu-udp-ctr e))
+       (set-virtual-ecu-udp-ctr! e (modulo (add1 ctr) 256))
+       (with-handlers ([exn:fail? void])
+         (udp-send-to sock (car peer) (cdr peer) (xcp-eth-frame dto ctr))))]))
 
 (define (ecu-ok! e [extra #""])
   (ecu-reply! e (bytes-append (bytes PID-OK) extra)))
@@ -403,7 +509,11 @@
     (match cmd
       [(== CMD-CONNECT)
        (ecu-ok! e (bytes 0 0 0 0 MAX-CTO (quotient MAX-DTO 256) (modulo MAX-DTO 256)))]
-      [(== CMD-DISCONNECT) (ecu-ok! e)]
+      [(== CMD-DISCONNECT)
+       (ecu-ok! e)
+       ;; The answer is on its way; a UDP slave answers the next master
+       ;; that sends CONNECT, so the peer binding ends here.
+       (set-virtual-ecu-udp-peer! e #f)]
       [(== CMD-GET-STATUS)
        (define running (for/or ([l (in-hash-values (virtual-ecu-daq-lists e))]) (hash-ref l 'running #f)))
        (ecu-ok! e (bytes (if running 4 0) 0 0 0 0 0))]
@@ -654,7 +764,7 @@
                       (bytes-append*
                        (for/list ([en (in-list entries)])
                          (ecu-read-ecu e (car en) (cdr en))))))
-      (async-channel-put (virtual-ecu-to-master e) frame))))
+      (ecu-reply! e frame))))
 
 ;; ---- slave lifecycle --------------------------------------------------------
 
@@ -663,23 +773,64 @@
 (define (start-virtual-ecu #:size [size 65536]
                            #:link [link (make-virtual-link)]
                            #:flash-image [flash-image #f]
-                           #:on-flash [on-flash #f])
+                           #:on-flash [on-flash #f]
+                           #:udp-port [udp-port #f])
   (define flash (if (and flash-image (= (bytes-length flash-image) size))
                     (bytes-copy flash-image)
                     (make-bytes size)))
   (define pages (hash (cons 0 0) (bytes-copy flash) (cons 0 1) (bytes-copy flash) (cons 1 0) flash))
-  (define e (make-virtual-ecu size pages 0 0 (cons 0 0) (cons 0 0) (hash) (list 0 0 0) 0 0 on-flash #f
-                               (car link) (cdr link) #f #f))
+  (define ecu
+    (make-virtual-ecu size pages 0 0 (cons 0 0) (cons 0 0) (hash) (list 0 0 0) 0 0 on-flash #f
+                      (car link) (cdr link) #f #f #f #f 0))
   ;; Per-start custodian under the process-lifetime engine custodian: the
   ;; slave thread must outlive the request that created it, and stop must
   ;; work from any later request.
   (define cust (make-custodian engine-custodian))
-  (set-virtual-ecu-custodian! e cust)
+  (set-virtual-ecu-custodian! ecu cust)
   (set-virtual-ecu-thread!
-   e
+   ecu
    (parameterize ([current-custodian cust])
-     (thread (lambda () (slave-loop! e)))))
-  e)
+     (thread (lambda () (slave-loop! ecu)))))
+  (when udp-port
+    (define sock (udp-open-socket))
+    (udp-bind! sock #f udp-port)
+    (set-virtual-ecu-udp-sock! ecu sock)
+    (parameterize ([current-custodian cust])
+      (thread (lambda () (udp-receive-loop! ecu sock))))
+    ;; A fresh slave has no peer until a CONNECT arrives.
+    (set-virtual-ecu-udp-peer! ecu #f))
+  ecu)
+
+;; The port the slave's UDP socket is bound to (0 when not on UDP). The
+;; 4-value form of udp-addresses is the one that reports the port.
+(define (virtual-ecu-udp-port e)
+  (define sock (virtual-ecu-udp-sock e))
+  (if sock
+      (call-with-values (lambda () (udp-addresses sock #t))
+        (lambda (_h p . _) (if (number? p) p 0)))
+      0))
+
+;; Blocks on the socket, hands every well-formed XCP packet to the slave
+;; loop through the command channel. The first datagram that reaches an
+;; unconnected slave binds the peer (XCP on UDP: the slave answers the
+;; address the CONNECT came from); while a peer is bound, datagrams from
+;; any other address are dropped.
+(define (udp-receive-loop! e sock)
+  (define buf (make-bytes udp-buffer-size))
+  (let loop ()
+    (define-values (n src-host src-port) (udp-receive! sock buf))
+    (define framed (xcp-eth-unframe (subbytes buf 0 n)))
+    (when framed
+      (define packet (cdr framed))
+      (define peer (virtual-ecu-udp-peer e))
+      (cond
+        [(not peer)
+         (set-virtual-ecu-udp-peer! e (cons src-host src-port))
+         (async-channel-put (virtual-ecu-to-slave e) packet)]
+        [(and (equal? (car peer) src-host) (equal? (cdr peer) src-port))
+         (async-channel-put (virtual-ecu-to-slave e) packet)]
+        [else (void)]))
+    (loop)))
 
 ;; The slave sleeps on its command channel until the next tick boundary
 ;; and catches up the logical ticks that elapsed in one pass. The wait
@@ -716,7 +867,12 @@
   (when cust
     (custodian-shutdown-all cust)
     (set-virtual-ecu-custodian! e #f)
-    (set-virtual-ecu-thread! e #f)))
+    (set-virtual-ecu-thread! e #f))
+  (define sock (virtual-ecu-udp-sock e))
+  (when sock
+    (with-handlers ([exn:fail:filesystem? void])
+      (udp-close sock))
+    (set-virtual-ecu-udp-sock! e #f)))
 
 ;; ---- memory helpers for the application ------------------------------------
 

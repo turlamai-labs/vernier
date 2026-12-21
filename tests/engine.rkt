@@ -10,6 +10,7 @@
          racket/bytes
          racket/list
          racket/runtime-path
+         racket/udp
          "../shared/engine/a2l.rkt"
          "../shared/engine/conv.rkt"
          "../shared/engine/session.rkt"
@@ -243,4 +244,118 @@
     (check-true (string? (xcp-get-id client 0)))
     (xcp-stop-reader! client)
     (sleep 0.05)
-    (stop-virtual-ecu! ecu)))
+    (stop-virtual-ecu! ecu))
+
+  ;; ---- XCP on UDP ----------------------------------------------------------------
+  ;; The same command layer over a real socket: the virtual ECU listens
+  ;; on a loopback UDP port, the master connects through make-udp-link.
+  ;; Every value read or written over UDP must equal what the in-process
+  ;; link gives for the same model.
+  (define (udp-demo-ecu [on-flash #f])
+    (define ecu (start-virtual-ecu #:size 65536
+                                  #:flash-image (demo-flash-bytes 65536)
+                                  #:udp-port 0
+                                  #:on-flash on-flash))
+    (demo-sim! ecu)
+    ecu)
+
+  (define (udp-target ecu) (list "127.0.0.1" (virtual-ecu-udp-port ecu)))
+
+  (test-case "ethernet framing round-trips and rejects malformed datagrams"
+    (define framed (xcp-eth-frame (bytes 255 0 0 1) 7))
+    (check-equal? (bytes-length framed) 8)
+    (check-equal? (bytes-ref framed 0) 0)
+    (check-equal? (bytes-ref framed 1) 4)
+    (define back (xcp-eth-unframe framed))
+    (check-equal? (car back) 7)
+    (check-equal? (cdr back) (bytes 255 0 0 1))
+    (define wrapped (xcp-eth-unframe (xcp-eth-frame #"x" 255)))
+    (check-equal? (car wrapped) 255)
+    (check-false (xcp-eth-unframe (bytes 0 4 0 0 1)))      ; LEN longer than the datagram
+    (check-false (xcp-eth-unframe (bytes 0 0 0 0)))          ; zero-length packet
+    (check-false (xcp-eth-unframe (bytes 0))))               ; shorter than the header
+
+  (test-case "session over UDP loopback matches the in-process link"
+    (define ecu (udp-demo-ecu))
+    (check-true (positive? (virtual-ecu-udp-port ecu)))
+    (define sess (open-a2l (path->string demo-a2l) #:udp (udp-target ecu)))
+    (define local (open-a2l (path->string demo-a2l)))
+    (check-equal? (hash-ref (model-summary sess) 'transport)
+                  (hasheq 'kind "udp" 'host "127.0.0.1" 'port (virtual-ecu-udp-port ecu)))
+    (check-equal? (hash-ref (model-summary local) 'transport) (hasheq 'kind "virtual"))
+    (check-false (session-ecu sess))
+    (define gain-udp (hash-ref (characteristic-read sess "Demo.gain") 'cells))
+    (define gain-local (hash-ref (characteristic-read local "Demo.gain") 'cells))
+    (check-equal? gain-udp gain-local)
+    ;; Write over UDP, read back over a second command: the DATAGRAM path
+    ;; carries DOWNLOAD / UPLOAD exactly like the channel does.
+    (characteristic-write! sess "Demo.gain" 1.25 '())
+    (check-equal? (hash-ref (car (car (hash-ref (characteristic-read sess "Demo.gain") 'cells))) 'raw)
+                  125)
+    (check-not-equal? (hash-ref (cal-checksum sess "Demo.gain" 2 "work") 'checksum)
+                      (hash-ref (cal-checksum sess "Demo.gain" 2 "reference") 'checksum))
+    ;; The map takes many DOWNLOAD_NEXT round trips: the whole path.
+    (define map-cells (hash-ref (characteristic-read sess "Demo.map") 'cells))
+    (check-equal? (length map-cells) 3)
+    (check-equal? (length (car map-cells)) 4)
+    (check-equal? map-cells (hash-ref (characteristic-read local "Demo.map") 'cells))
+    ;; No local ECU: flash bytes are not available directly.
+    (check-exn exn:fail:vernier? (lambda () (cal-flash-bytes sess)))
+    (close-session! sess)
+    (close-session! local)
+    (stop-virtual-ecu! ecu))
+
+  (test-case "burn over UDP hands the flash image to the on-flash callback"
+    (define flashes '())
+    (define ecu (udp-demo-ecu (lambda (img) (set! flashes (cons img flashes)))))
+    (define sess (open-a2l (path->string demo-a2l) #:udp (udp-target ecu)))
+    (characteristic-write! sess "Demo.gain" 1.5 '())
+    (define work (hash-ref (cal-checksum sess "Demo.gain" 2 "work") 'checksum))
+    (check-not-equal? work (hash-ref (cal-checksum sess "Demo.gain" 2 "flash") 'checksum))
+    (cal-page-copy! sess 0 0 1 0)
+    (check-equal? (hash-ref (cal-checksum sess "Demo.gain" 2 "flash") 'checksum) work)
+    (define flashed (let loop () (if (null? flashes) (begin (sleep 0.02) (loop)) (car flashes))))
+    (check-equal? (subbytes flashed #x1000 #x1002) (integer->integer-bytes 150 2 #f))
+    (close-session! sess)
+    (stop-virtual-ecu! ecu))
+
+  (test-case "DAQ streams over UDP and stops cleanly"
+    (define ecu (udp-demo-ecu))
+    (define sess (open-a2l (path->string demo-a2l) #:udp (udp-target ecu)))
+    (hash-ref (daq-start! sess '("Demo.rpm" "Demo.torque") 5) 'running)
+    (define frames
+      (let loop ([n 0] [acc '()])
+        (define got (append (reverse (hash-ref (daq-poll sess) 'frames)) acc))
+        (if (>= (length got) 3) got (begin (sleep 0.05) (loop (add1 n) got)))))
+    (check-true (>= (length frames) 3))
+    (check-equal? (length (hash-ref (car frames) 'values)) 2)
+    (define rpm (hash-ref (car (hash-ref (car frames) 'values)) 'raw))
+    (check-true (and (>= rpm 800) (<= rpm 4000)))
+    (hash-ref (daq-stop! sess) 'running)
+    (check-false (virtual-ecu-daq-running? ecu))
+    (close-session! sess)
+    (stop-virtual-ecu! ecu))
+
+  (test-case "disconnect releases the UDP peer for the next master"
+    (define ecu (udp-demo-ecu))
+    (define s1 (open-a2l (path->string demo-a2l) #:udp (udp-target ecu)))
+    (check-true (string? (xcp-get-id (session-client s1) 0)))
+    (xcp-disconnect (session-client s1))
+    (close-session! s1)
+    (define s2 (open-a2l (path->string demo-a2l) #:udp (udp-target ecu)))
+    (check-true (string? (xcp-get-id (session-client s2) 0)))
+    (close-session! s2)
+    (stop-virtual-ecu! ecu))
+
+  (test-case "an ECU that does not answer fails with the timeout key"
+    ;; Bind, read the port, close: nothing listens there any more.
+    (define sock (udp-open-socket))
+    (udp-bind! sock "127.0.0.1" 0)
+    (define port (call-with-values (lambda () (udp-addresses sock #t))
+                  (lambda (_h p . _) p)))
+    (udp-close sock)
+    (define ex
+      (with-handlers ([exn:fail:xcp? values])
+        (open-a2l (path->string demo-a2l) #:udp (list "127.0.0.1" port))))
+    (check-true (exn:fail:xcp? ex))
+    (check-eq? (exn:fail:xcp-code ex) 'timeout)))

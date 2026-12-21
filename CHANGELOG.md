@@ -4,6 +4,33 @@ All notable changes to Vernier are documented here. Format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions are
 semver.
 
+## [Unreleased]
+
+### Added
+
+- **XCP on UDP transport** (`shared/engine/xcp.rkt`): ASAM
+  XCP on Ethernet framing (LEN / CTR / FILL header in front of every
+  datagram), a master-side UDP link (`make-udp-link`) that bridges the
+  command layer's channel pair to a socket, and a UDP face on the
+  virtual ECU (`start-virtual-ecu #:udp-port`) that answers the peer
+  the CONNECT came from and ignores other sources while connected.
+- **Connect to a real ECU** from the agent faces and the routes:
+  `ecu_connect` / `vernier_ecu_connect` (CLI, MCP) and
+  `POST api/ecu/connect` / `POST api/ecu/disconnect`. The model summary
+  now reports the transport in use (`virtual`, or `udp` with host and
+  port). A peer that does not answer fails with the stable `err-xcp`
+  (timeout) key.
+- Tests: framing round trip and malformed datagrams, a full session over
+  a loopback UDP socket compared against the in-process link (values,
+  writes, multi-packet map reads, burn with the on-flash callback, DAQ
+  stream), peer release after DISCONNECT and the connect timeout.
+
+### Changed
+
+- `open-a2l` takes `#:udp (host port)`; a session on a real ECU has no
+  local virtual ECU, so `cal-flash-bytes` reports `err-no-virtual-ecu`
+  instead of returning bytes (use `cal-checksum` on the flash page).
+
 ## [0.1.0]
 
 Project skeleton established at project initiation (立项).
