@@ -58,7 +58,7 @@ bash scripts/check-release-version.sh
 
 ## 组合定位（Portfolio placement）
 
-本产品是 Automotive 组质量优先的非收费开发项目（组合真源 `PORTFOLIO.md`）：协议正确性、实测证据、开放格式优先，不做商业化工作流。家族分工：FlashPilot 管烧录，Canal 管总线观测/仿真/诊断，Vernier 是标定与测量（XCP/A2L）的工作台座位。共享协议库按标准包依赖复用，不在本仓内复制。
+本产品是 Automotive 组质量优先的非收费开发项目（组合真源 `PORTFOLIO.md`）：协议正确性、实测证据、开放格式优先，不做商业化工作流。家族分工：Crucible 管烧录，Canal 管总线观测/仿真/诊断，Vernier 是标定与测量（XCP/A2L）的工作台座位。共享协议库按标准包依赖复用，不在本仓内复制。
 
 ## Documentation languages
 
