@@ -27,17 +27,23 @@ jobs:
       - name: Install glaze
         run: raco pkg install --auto --no-docs --skip-installed git+https://github.com/turlamai/glaze.git#e2731a3a1440c9cf705f2c0e77b945a3dec05e79
 
+      # The agent entry points are generated from a Keel operation table (#6).
+      - name: Install keel and mcp-stdio
+        run: |
+          raco pkg install --auto --no-docs --skip-installed git+https://github.com/turlamai/keel.git
+          raco pkg install --auto --no-docs --skip-installed git+https://github.com/turlamai/mcp-stdio.git
+
       - name: Version consistency
         run: bash scripts/check-release-version.sh
 
       - name: Engine and agent-face tests
-        run: raco test tests/engine.rkt app/cli.rkt app/mcp.rkt main.rkt shared/engine/main.rkt
+        run: raco test tests/engine.rkt tests/operations-test.rkt main.rkt shared/engine/main.rkt
 
       - name: Schema check (zero breaking)
         run: raco glaze schema check --json
 
       - name: Entry and acceptance modules compile
-        run: raco make main.rkt verify.rkt
+        run: raco make main.rkt verify.rkt app/cli.rkt app/mcp.rkt
 
   design-sync:
     # public/shared.css is a verbatim copy of the token truth source

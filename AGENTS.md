@@ -13,6 +13,14 @@ burn them. Local by design.
 Start with `raco glaze inspect --json`; run `raco glaze schema check --json`
 before merging an API change.
 
+| 入口 | 技术栈 | 目录 | 状态 |
+|---|---|---|---|
+| 桌面（macOS / Windows / Linux） | Glaze 线 + 原生 WebView 宿主 | `main.rkt`、`public/` | 可用 |
+| agent 入口（CLI） | Keel 操作表 + `keel/cli` | `app/operations.rkt`、`app/cli.rkt` | 可用 |
+| agent 入口（MCP） | 同一张操作表 + `mcp-stdio` | `app/mcp.rkt` | 可用 |
+
+核心用例在 `app/operations.rkt` 的操作表上，CLI 与 MCP 都只是它的适配层；做法见 `tlai-product` 的 `references/policy.md`「核心能力可被 agent 调用」。
+
 ## 实现路由（agent 按任务读真源）
 
 - 产品定位、选线、分期与待实测项 = `docs/PRODUCT.md`（立项决策真源）。
@@ -24,19 +32,22 @@ before merging an API change.
 ## Verification floor
 
 - `raco test tests/engine.rkt` — 引擎单元测试（A2L 解析、转换、XCP 编解码、虚拟 ECU、会话）。
+- `raco test tests/operations-test.rkt` — agent 入口契约：操作表、CLI 退出码与 JSON、真实 MCP 握手（成功、失败码、失败证据有界）。
 - `raco glaze schema check --json` — API 变更零破坏。
-- `raco make main.rkt verify.rkt` — 入口与验收脚本可编译。
+- `raco make main.rkt verify.rkt app/cli.rkt app/mcp.rkt` — 入口与验收脚本可编译。
 - 前端文案 `shared/i18n/{en,zh}.rkt` 键位对齐（中英同源），`verify.rkt` 校验两表键集合相等。
 - `racket verify.rkt` — 真实 WebView 无点击验收：`index.html?connect=1` 自启 DAQ、`&char=Demo.gain` 打开编辑器、工作页写入→校验不一致→烧写→校验一致的路由级闭环；失败 `exit 1`。
-- Agent 面（CLI/MCP，P1 落地）的验收门禁：确定性 JSON、退出码不撒谎、失败证据有界——以契约测试落地，不以 Racket 单测替代。
 
 ## 常用命令
 
 ```bash
 raco pkg install --auto --no-docs --skip-installed \
   git+https://github.com/turlamai/glaze.git#e2731a3a1440c9cf705f2c0e77b945a3dec05e79
+raco pkg install --auto --no-docs --skip-installed \
+  git+https://github.com/turlamai/keel.git git+https://github.com/turlamai/mcp-stdio.git
 raco make main.rkt
-raco test tests/engine.rkt
+raco test tests/engine.rkt tests/operations-test.rkt
+racket app/cli.rkt --help   # agent 入口：列出操作表
 raco glaze schema check --json
 racket verify.rkt
 bash scripts/check-release-version.sh
@@ -53,6 +64,7 @@ bash scripts/check-release-version.sh
 - 任何 A2L 描述、标定量、测量量、ECU 内存布局一律合成（synthetic，`examples/demo.a2l`），零公司/项目信息进仓。
 - 平台与传输如实声明：三平台共享虚拟 ECU 的无硬件路径；TCP/UDP 传输与真实 ECU 在环证据落地前不写进支持矩阵。
 - 失败有据：agent 面输出确定性 JSON，错误带稳定键位（中英同源本地化）；XCP 错误码按 ASAM 命名转写。
+- **agent 入口**：agent 能做的事只在 `app/operations.rkt` 的 Keel 操作表里声明，`app/cli.rkt`（`keel/cli`）和 `app/mcp.rkt`（`mcp-stdio`）都从这张表生成。新增 agent 能力先加进操作表，不绕过它写第三个入口。
 - 说明文案是产品核心资产，不是注释：教学级质量，中英同源（i18n 键稳定）。
 - 引擎单线程：会话只由引擎工作线程触碰，路由与验收脚本经 `engine` 提交工作并带超时等待；请求线程被回收（页面导航中止 fetch）不得留下锁或让 XCP 应答错位。
 

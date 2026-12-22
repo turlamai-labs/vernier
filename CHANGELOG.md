@@ -6,6 +6,19 @@ semver.
 
 ## [Unreleased]
 
+### Changed
+
+- **Agent entry points sit on one Keel operation table** (#6):
+  `app/operations.rkt` declares every operation (typed parameters, result
+  types, permissions, error codes); `app/cli.rkt` is generated from it by
+  `keel/cli` and `app/mcp.rkt` by `mcp-stdio`. `app/face.rkt` and the
+  hand-written MCP server are removed. Command lines keep the
+  `key=value` form; a wrong usage now exits with code 2 and an unknown
+  operation reports `unknown-operation`. A successful CLI call prints the
+  result itself (no `{"ok":true,"result":…}` wrapper) and engine errors
+  print as `{"error":{"code",…}}` with the stable key as the code. MCP
+  tool names drop the `vernier_` prefix and match the operation names.
+
 ### Added
 
 - **XCP on UDP transport** (`shared/engine/xcp.rkt`): ASAM
