@@ -78,6 +78,6 @@
    'err-page-unknown "This page does not exist on the ECU."
    'err-daq-empty "Select at least one measurement to start."
    'err-file-missing "The description file does not exist."
-   'err-udp-target "The ECU address must be a host name and a port number."
+   'err-transport-target "The ECU address must be a host name, a port number and a transport of udp or tcp."
    'err-no-virtual-ecu "The ECU is a real one connected over XCP; its flash is not readable directly."
    'err-xcp "The ECU rejected the request: ~a"))

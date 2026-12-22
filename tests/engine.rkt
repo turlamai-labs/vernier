@@ -10,6 +10,7 @@
          racket/bytes
          racket/list
          racket/runtime-path
+         racket/tcp
          racket/udp
          "../shared/engine/a2l.rkt"
          "../shared/engine/conv.rkt"
@@ -358,4 +359,70 @@
       (with-handlers ([exn:fail:xcp? values])
         (open-a2l (path->string demo-a2l) #:udp (list "127.0.0.1" port))))
     (check-true (exn:fail:xcp? ex))
-    (check-eq? (exn:fail:xcp-code ex) 'timeout)))
+    (check-eq? (exn:fail:xcp-code ex) 'timeout))
+
+  ;; ---- XCP on TCP ----------------------------------------------------------------
+  ;; Same framing over a byte stream: the receiver must cut packets at
+  ;; LEN, not at datagram boundaries, so one write carrying two packets
+  ;; and a packet split across writes both have to come out whole.
+  (define (tcp-demo-ecu [on-flash #f])
+    (define ecu (start-virtual-ecu #:size 65536
+                                  #:flash-image (demo-flash-bytes 65536)
+                                  #:tcp-port 0
+                                  #:on-flash on-flash))
+    (demo-sim! ecu)
+    ecu)
+
+  (define (tcp-target ecu) (list "127.0.0.1" (virtual-ecu-tcp-port ecu)))
+
+  (test-case "stream reader cuts packets at LEN whatever the write boundaries"
+    (define two (bytes-append (xcp-eth-frame (bytes 255 1) 0) (xcp-eth-frame (bytes 254 2 3) 0)))
+    (define in (open-input-bytes two))
+    (check-equal? (read-eth-packet in) (bytes 255 1))
+    (check-equal? (read-eth-packet in) (bytes 254 2 3))
+    (check-false (read-eth-packet in))
+    (define half (open-input-bytes (subbytes (xcp-eth-frame (bytes 255 9) 0) 0 5)))
+    (check-false (read-eth-packet half)))
+
+  (test-case "session over a loopback TCP connection matches the in-process link"
+    (define ecu (tcp-demo-ecu))
+    (check-true (positive? (virtual-ecu-tcp-port ecu)))
+    (define sess (open-a2l (path->string demo-a2l) #:tcp (tcp-target ecu)))
+    (define local (open-a2l (path->string demo-a2l)))
+    (check-equal? (hash-ref (model-summary sess) 'transport)
+                  (hasheq 'kind "tcp" 'host "127.0.0.1" 'port (virtual-ecu-tcp-port ecu)))
+    (check-equal? (hash-ref (characteristic-read sess "Demo.map") 'cells)
+                  (hash-ref (characteristic-read local "Demo.map") 'cells))
+    (characteristic-write! sess "Demo.gain" 0.8 '())
+    (check-equal? (hash-ref (car (car (hash-ref (characteristic-read sess "Demo.gain") 'cells))) 'raw) 80)
+    (hash-ref (daq-start! sess '("Demo.rpm" "Demo.counter") 5) 'running)
+    (define frames
+      (let loop ([acc '()])
+        (define got (append (reverse (hash-ref (daq-poll sess) 'frames)) acc))
+        (if (>= (length got) 3) got (begin (sleep 0.05) (loop got)))))
+    (check-true (>= (length frames) 3))
+    (hash-ref (daq-stop! sess) 'running)
+    (close-session! sess)
+    (close-session! local)
+    (stop-virtual-ecu! ecu))
+
+  (test-case "a TCP slave serves the next master after the first one closes"
+    (define ecu (tcp-demo-ecu))
+    (define s1 (open-a2l (path->string demo-a2l) #:tcp (tcp-target ecu)))
+    (check-true (string? (xcp-get-id (session-client s1) 0)))
+    (close-session! s1)
+    ;; The slave clears its peer when it sees EOF; the next connect is
+    ;; accepted from the backlog right after.
+    (let wait () (unless (not (virtual-ecu-tcp-peer ecu)) (sleep 0.02) (wait)))
+    (define s2 (open-a2l (path->string demo-a2l) #:tcp (tcp-target ecu)))
+    (check-true (string? (xcp-get-id (session-client s2) 0)))
+    (close-session! s2)
+    (stop-virtual-ecu! ecu))
+
+  (test-case "a refused TCP connection fails with the connect key"
+    ;; port 1 (tcpmux) is never served on a developer machine
+    (define ex
+      (with-handlers ([exn:fail:xcp? values])
+        (open-a2l (path->string demo-a2l) #:tcp (list "127.0.0.1" 1))))
+    (check-true (exn:fail:xcp? ex))
+    (check-eq? (exn:fail:xcp-code ex) 'connect)))
