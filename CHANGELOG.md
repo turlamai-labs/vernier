@@ -20,6 +20,19 @@ semver.
   now reports the transport in use (`virtual`, or `udp` with host and
   port). A peer that does not answer fails with the stable `err-xcp`
   (timeout) key.
+- **XCP on TCP transport** (`shared/engine/xcp.rkt`): the same Ethernet
+  framing over a byte stream, split at each LEN header (`read-eth-packet`,
+  CTR stays 0); a master-side TCP link (`make-tcp-link`) whose connection
+  refusals raise `exn:fail:xcp` with the `connect` key, and a TCP face on
+  the virtual ECU (`start-virtual-ecu #:tcp-port`, port 0 picks a free
+  one) that serves one master at a time and takes the next one after EOF.
+  `ecu_connect` / `vernier_ecu_connect` and `POST api/ecu/connect` take a
+  `transport` argument (`udp`, the default, or `tcp`); an unknown value
+  fails with `err-transport-target`.
+- Tests: stream splitting with two packets in one write and a half
+  packet, a full session over loopback TCP compared against the in-process
+  link (values, writes, DAQ stream), a slave serving the next master after
+  the first one closes, and a refused connection.
 - Tests: framing round trip and malformed datagrams, a full session over
   a loopback UDP socket compared against the in-process link (values,
   writes, multi-packet map reads, burn with the on-flash callback, DAQ
@@ -27,7 +40,9 @@ semver.
 
 ### Changed
 
-- `open-a2l` takes `#:udp (host port)`; a session on a real ECU has no
+- `open-a2l` takes `#:udp (host port)` or `#:tcp (host port)`, and
+  `close-session!` closes whichever link the session holds
+  (`xcp-link-close!`); a session on a real ECU has no
   local virtual ECU, so `cal-flash-bytes` reports `err-no-virtual-ecu`
   instead of returning bytes (use `cal-checksum` on the flash page).
 

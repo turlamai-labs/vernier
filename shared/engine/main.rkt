@@ -191,13 +191,19 @@
   ;; Callers hand over strings (routes, agent faces); normalise to a path.
   (replace-session! (open-a2l (resolve-a2l-path path))))
 
-;; Serves the description over XCP on UDP to the ECU at host:port. The
-;; CONNECT handshake runs here, so a peer that does not answer fails with
-;; an xcp timeout (a stable key the agent faces report as err-xcp).
-(define (connect-ecu! path host port)
-  (unless (and (string? host) (positive? (string-length host)) (exact-positive-integer? port))
-    (raise (exn:fail:vernier "vernier: udp target" (current-continuation-marks) 'err-udp-target (list host port))))
-  (replace-session! (open-a2l (resolve-a2l-path path) #:udp (list host port))))
+;; Serves the description over XCP to the ECU at host:port, over UDP
+;; (default) or TCP. The CONNECT handshake runs here, so a peer that
+;; does not answer fails with a stable xcp error key (timeout for UDP,
+;; connect for a refused TCP connection); the agent faces report both
+;; as err-xcp.
+(define (connect-ecu! path host port [transport "udp"])
+  (unless (and (string? host) (positive? (string-length host)) (exact-positive-integer? port)
+               (member transport '("udp" "tcp")))
+    (raise (exn:fail:vernier "vernier: transport target" (current-continuation-marks) 'err-transport-target (list transport host port))))
+  (replace-session!
+   (if (equal? transport "udp")
+       (open-a2l (resolve-a2l-path path) #:udp (list host port))
+       (open-a2l (resolve-a2l-path path) #:tcp (list host port)))))
 
 ;; ---- typed routes ----------------------------------------------------------------
 
@@ -237,12 +243,14 @@
        (open-a2l! (path->string demo-a2l-path))
        (hasheq 'ok #t 'opened #t 'state (model-summary (current-session)))))]
 
-  ;; Connect the loaded description to a real ECU over XCP on UDP.
+  ;; Connect the loaded description to a real ECU over XCP (udp or tcp).
   [(POST "api/ecu/connect" #:returns GValue)
-   (ecu-connect [path GString ""] [host GString ""] [port GInt64 0] [lang GString "en"])
+   (ecu-connect [path GString ""] [host GString ""] [port GInt64 0] [lang GString "en"] [transport (goptional GString) 'null])
    (guard (norm-lang lang)
      (lambda ()
-       (connect-ecu! (if (zero? (string-length path)) (path->string demo-a2l-path) path) host port)
+       (connect-ecu! (if (zero? (string-length path)) (path->string demo-a2l-path) path)
+                     host port
+                     (if (string? transport) transport "udp"))
        (hasheq 'ok #t 'connected #t 'state (model-summary (current-session)))))]
 
   ;; Back to the in-process virtual ECU for the loaded description.

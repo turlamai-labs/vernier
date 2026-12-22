@@ -487,6 +487,16 @@
               "kind": "scalar",
               "name": "String"
             }
+          },
+          {
+            "name": "transport",
+            "type": {
+              "element": {
+                "kind": "scalar",
+                "name": "String"
+              },
+              "kind": "optional"
+            }
           }
         ],
         "result": {

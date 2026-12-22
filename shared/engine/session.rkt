@@ -120,17 +120,17 @@
   (open-a2l (path->string demo-a2l-path)))
 
 ;; Without a target the description boots the virtual ECU in-process.
-;; With #:udp (host, port) the same model is served by a real XCP master
-;; over UDP: no local ECU, no simulation, everything read or written
-;; goes to the ECU at that address.
-(define (open-a2l path #:udp [udp #f])
+;; With #:udp or #:tcp (host, port) the same model is served by a real
+;; XCP master over that transport: no local ECU, no simulation,
+;; everything read or written goes to the ECU at that address.
+(define (open-a2l path #:udp [udp #f] #:tcp [tcp #f])
   (define model (parse-a2l-file path))
   (cond
-    [udp
-     (define ul (make-udp-link (car udp) (cadr udp)))
-     (define client (with-handlers ([exn:fail? (lambda (ex) (udp-link-close! ul) (raise ex))])
-                      (xcp-connect #:link (udp-link-link ul))))
-     (session model path #f client ul #f)]
+    [(or udp tcp)
+     (define link (if udp (make-udp-link (car udp) (cadr udp)) (make-tcp-link (car tcp) (cadr tcp))))
+     (define client (with-handlers ([exn:fail? (lambda (ex) (xcp-link-close! link) (raise ex))])
+                      (xcp-connect #:link (if udp (udp-link-link link) (tcp-link-link link)))))
+     (session model path #f client link #f)]
     [else
      (define ecu (start-virtual-ecu #:size 65536 #:flash-image (demo-flash-bytes 65536)))
      (demo-sim! ecu)
@@ -139,15 +139,11 @@
 
 (define (close-session! sess)
   (when (session-ecu sess) (stop-virtual-ecu! (session-ecu sess)))
-  (when (session-link sess) (udp-link-close! (session-link sess))))
+  (xcp-link-close! (session-link sess)))
 
 ;; ---- model views ---------------------------------------------------------------
 
-(define (transport-json sess)
-  (define ul (session-link sess))
-  (if ul
-      (hasheq 'kind "udp" 'host (udp-link-host ul) 'port (udp-link-port ul))
-      (hasheq 'kind "virtual")))
+(define (transport-json sess) (xcp-link-transport (session-link sess)))
 
 (define (model-summary sess)
   (define m (session-model sess))

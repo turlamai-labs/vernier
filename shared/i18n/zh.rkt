@@ -77,6 +77,6 @@
    'err-page-unknown "ECU 上不存在这个页。"
    'err-daq-empty "至少选择一个测量量才能开始。"
    'err-file-missing "描述文件不存在。"
-   'err-udp-target "ECU 地址需要主机名和端口号。"
+   'err-transport-target "ECU 地址需要主机名、端口号和传输方式（udp 或 tcp）。"
    'err-no-virtual-ecu "当前连接的是真实 ECU，无法直接读取它的 Flash 内容。"
    'err-xcp "ECU 拒绝了请求：~a"))

@@ -34,6 +34,7 @@
          racket/format
          racket/list
          racket/match
+         racket/tcp
          racket/udp)
 
 (provide (struct-out exn:fail:xcp)
@@ -47,6 +48,13 @@
          make-udp-link
          udp-link-link
          udp-link-close!
+         (struct-out tcp-link)
+         make-tcp-link
+         tcp-link-link
+         tcp-link-close!
+         xcp-link-close!
+         xcp-link-transport
+         read-eth-packet
          xcp-connect
          xcp-command*
          xcp-get-status
@@ -74,6 +82,7 @@
          stop-virtual-ecu!
          virtual-ecu-link
          virtual-ecu-udp-port
+         virtual-ecu-tcp-port
          virtual-ecu-mem-set!
          virtual-ecu-mem-get
          virtual-ecu-page-get
@@ -252,6 +261,80 @@
     (custodian-shutdown-all cust)
     (set-udp-link-custodian! ul #f))
   (with-handlers ([exn:fail? void]) (udp-close (udp-link-sock ul))))
+
+;; ---- XCP on TCP (master side) --------------------------------------------------
+;;
+;; Same Ethernet framing, but a byte stream: the receiver reads the
+;; 4-byte header, then exactly LEN bytes. CTR stays 0 (TCP delivers in
+;; order, so there is nothing to count). The command layer sees the
+;; same channel pair as for UDP and the in-process link.
+(struct tcp-link (to-slave to-master in out host port [custodian #:mutable]) #:transparent)
+
+;; Reads one framed XCP packet from a stream; #f at end of stream.
+(define (read-eth-packet in)
+  (define header (read-bytes 4 in))
+  (and (bytes? header) (= (bytes-length header) 4)
+       (let* ([len (+ (* 256 (bytes-ref header 0)) (bytes-ref header 1))])
+         (and (<= 1 len 65535)
+              (let ([body (read-bytes len in)])
+                (and (bytes? body) (= (bytes-length body) len) body))))))
+
+(define (make-tcp-link host port)
+  (define-values (in out)
+    (with-handlers ([exn:fail:network?
+                     (lambda (e)
+                       (raise (make-exn:fail:xcp (format "xcp: tcp connect to ~a:~a failed: ~a" host port (exn-message e))
+                                                  (current-continuation-marks) 'connect "connectFailed")))])
+      (tcp-connect host port)))
+  (define to-slave (make-async-channel 256))
+  (define to-master (make-async-channel))
+  (define tl (tcp-link to-slave to-master in out host port #f))
+  (define cust (make-custodian engine-custodian))
+  (set-tcp-link-custodian! tl cust)
+  (parameterize ([current-custodian cust])
+    (thread
+     (lambda ()
+       (let loop ()
+         (define v (async-channel-get to-slave))
+         (unless (eq? v 'eof)
+           (with-handlers ([exn:fail? void])
+             (write-bytes (xcp-eth-frame v 0) out)
+             (flush-output out))
+           (loop)))))
+    (thread
+     (lambda ()
+       (let loop ()
+         (define packet (with-handlers ([exn:fail? (lambda (_) #f)]) (read-eth-packet in)))
+         (when packet
+           (async-channel-put to-master packet)
+           (loop))))))
+  tl)
+
+(define (tcp-link-link tl) (cons (tcp-link-to-slave tl) (tcp-link-to-master tl)))
+
+;; Ends the link: the sender stops, the threads are shut down with their
+;; custodian, then both ports are closed (the peer sees EOF).
+(define (tcp-link-close! tl)
+  (async-channel-put (tcp-link-to-slave tl) 'eof)
+  (define cust (tcp-link-custodian tl))
+  (when cust
+    (custodian-shutdown-all cust)
+    (set-tcp-link-custodian! tl #f))
+  (with-handlers ([exn:fail? void]) (close-output-port (tcp-link-out tl)))
+  (with-handlers ([exn:fail? void]) (close-input-port (tcp-link-in tl))))
+
+;; Closes whichever transport the session holds (#f = in-process link).
+(define (xcp-link-close! link)
+  (cond
+    [(not link) (void)]
+    [(udp-link? link) (udp-link-close! link)]
+    [(tcp-link? link) (tcp-link-close! link)]))
+
+(define (xcp-link-transport link)
+  (cond
+    [(not link) (hasheq 'kind "virtual")]
+    [(udp-link? link) (hasheq 'kind "udp" 'host (udp-link-host link) 'port (udp-link-port link))]
+    [(tcp-link? link) (hasheq 'kind "tcp" 'host (tcp-link-host link) 'port (tcp-link-port link))]))
 
 ;; ---- master ------------------------------------------------------------------
 
@@ -449,7 +532,7 @@
 ;; ---- slave ECU ------------------------------------------------------------------
 
 (struct virtual-ecu (size pages mta0 mta1 xcp-page ecu-page daq-lists daq-ptr tick dropped flash-cb sim-cb to-slave to-master thread custodian
-                        udp-sock udp-peer udp-ctr)
+                        udp-sock udp-peer udp-ctr tcp-listener tcp-peer tcp-port)
   #:transparent
   #:mutable
   #:extra-constructor-name make-virtual-ecu)
@@ -481,18 +564,25 @@
 ;; ---- slave dispatch ------------------------------------------------------------
 
 ;; A reply goes back the way the command came: the in-process channel,
-;; or framed and sent to the UDP peer that is currently connected.
+;; or framed and sent to the UDP peer that is currently connected, or
+;; written to the one accepted TCP connection.
 (define (ecu-reply! e dto)
-  (define sock (virtual-ecu-udp-sock e))
   (cond
-    [(not sock) (async-channel-put (virtual-ecu-to-master e) dto)]
-    [else
-     (define peer (virtual-ecu-udp-peer e))
+    [(virtual-ecu-udp-sock e)
+     => (lambda (sock)
+          (define peer (virtual-ecu-udp-peer e))
+          (when peer
+            (define ctr (virtual-ecu-udp-ctr e))
+            (set-virtual-ecu-udp-ctr! e (modulo (add1 ctr) 256))
+            (with-handlers ([exn:fail? void])
+              (udp-send-to sock (car peer) (cdr peer) (xcp-eth-frame dto ctr)))))]
+    [(virtual-ecu-tcp-listener e)
+     (define peer (virtual-ecu-tcp-peer e))
      (when peer
-       (define ctr (virtual-ecu-udp-ctr e))
-       (set-virtual-ecu-udp-ctr! e (modulo (add1 ctr) 256))
        (with-handlers ([exn:fail? void])
-         (udp-send-to sock (car peer) (cdr peer) (xcp-eth-frame dto ctr))))]))
+         (write-bytes (xcp-eth-frame dto 0) (cdr peer))
+         (flush-output (cdr peer))))]
+    [else (async-channel-put (virtual-ecu-to-master e) dto)]))
 
 (define (ecu-ok! e [extra #""])
   (ecu-reply! e (bytes-append (bytes PID-OK) extra)))
@@ -774,14 +864,15 @@
                            #:link [link (make-virtual-link)]
                            #:flash-image [flash-image #f]
                            #:on-flash [on-flash #f]
-                           #:udp-port [udp-port #f])
+                           #:udp-port [udp-port #f]
+                           #:tcp-port [tcp-port #f])
   (define flash (if (and flash-image (= (bytes-length flash-image) size))
                     (bytes-copy flash-image)
                     (make-bytes size)))
   (define pages (hash (cons 0 0) (bytes-copy flash) (cons 0 1) (bytes-copy flash) (cons 1 0) flash))
   (define ecu
     (make-virtual-ecu size pages 0 0 (cons 0 0) (cons 0 0) (hash) (list 0 0 0) 0 0 on-flash #f
-                      (car link) (cdr link) #f #f #f #f 0))
+                      (car link) (cdr link) #f #f #f #f 0 #f #f 0))
   ;; Per-start custodian under the process-lifetime engine custodian: the
   ;; slave thread must outlive the request that created it, and stop must
   ;; work from any later request.
@@ -799,7 +890,46 @@
       (thread (lambda () (udp-receive-loop! ecu sock))))
     ;; A fresh slave has no peer until a CONNECT arrives.
     (set-virtual-ecu-udp-peer! ecu #f))
+  (when tcp-port
+    (define-values (listener port) (tcp-listen-free tcp-port))
+    (set-virtual-ecu-tcp-listener! ecu listener)
+    (set-virtual-ecu-tcp-port! ecu port)
+    (parameterize ([current-custodian cust])
+      (thread (lambda () (tcp-accept-loop! ecu listener)))))
   ecu)
+
+;; Listens on `preferred`, or on the first free port above 49152 when
+;; preferred is 0. Returns (listener port). The port is tracked here
+;; instead of read back from tcp-addresses, whose port value is not
+;; reliable on every Racket build.
+(define (tcp-listen-free [preferred 0])
+  (define (try p)
+    (with-handlers ([exn:fail:network? (lambda (_) #f)]) (tcp-listen p 4 #t)))
+  (if (positive? preferred)
+      (values (try preferred) preferred)
+      (let loop ([p (+ 49152 (random 10000))])
+        (define l (try p))
+        (if l (values l p) (loop (add1 p))))))
+
+
+;; XCP on TCP serves one connection at a time: accept, read framed
+;; packets from it until the master closes, then accept the next. While a
+;; connection is open a second master waits in the backlog.
+(define (tcp-accept-loop! e listener)
+  (let loop ()
+    (with-handlers ([exn:fail? void])
+      (define-values (in out) (tcp-accept listener))
+      (define peer (cons in out))
+      (set-virtual-ecu-tcp-peer! e peer)
+      (let read-loop ()
+        (define packet (with-handlers ([exn:fail:network? (lambda (_) #f)]) (read-eth-packet in)))
+        (cond
+          [packet (async-channel-put (virtual-ecu-to-slave e) packet) (read-loop)]
+          [else
+           (when (eq? (virtual-ecu-tcp-peer e) peer) (set-virtual-ecu-tcp-peer! e #f))
+           (with-handlers ([exn:fail? void]) (close-input-port in))
+           (with-handlers ([exn:fail? void]) (close-output-port out))])))
+    (loop)))
 
 ;; The port the slave's UDP socket is bound to (0 when not on UDP). The
 ;; 4-value form of udp-addresses is the one that reports the port.
@@ -872,7 +1002,16 @@
   (when sock
     (with-handlers ([exn:fail:filesystem? void])
       (udp-close sock))
-    (set-virtual-ecu-udp-sock! e #f)))
+    (set-virtual-ecu-udp-sock! e #f))
+  (define listener (virtual-ecu-tcp-listener e))
+  (when listener
+    (with-handlers ([exn:fail? void]) (tcp-close listener))
+    (set-virtual-ecu-tcp-listener! e #f))
+  (define peer (virtual-ecu-tcp-peer e))
+  (when peer
+    (with-handlers ([exn:fail? void]) (close-output-port (cdr peer)))
+    (with-handlers ([exn:fail? void]) (close-input-port (car peer)))
+    (set-virtual-ecu-tcp-peer! e #f)))
 
 ;; ---- memory helpers for the application ------------------------------------
 
