@@ -43,7 +43,7 @@ racket main.rkt
 
 The window boots with a synthetic demo ECU (`examples/demo.a2l`) so the first run has a story to tell: tick measurements to stream them, open a characteristic to edit it, change the gain and watch the computed torque follow.
 
-Headless, one operation per process (JSON on stdout, exit code 0 on success):
+Headless, one operation per process over the same operation table the MCP server is generated from (`app/operations.rkt`). Results are JSON on stdout; the exit code is 0 on success, 1 when the operation reports an error (the error JSON still prints) and 2 for a usage error. `racket app/cli.rkt --help` lists every operation with its parameters:
 
 ```bash
 racket app/cli.rkt a2l_demo
@@ -53,7 +53,7 @@ racket app/cli.rkt daq_start names=Demo.rpm,Demo.torque prescaler=10
 racket app/cli.rkt daq_poll
 ```
 
-MCP clients connect to `racket app/mcp.rkt` over stdio; the tools mirror the operations above.
+MCP clients connect to `racket app/mcp.rkt` over stdio; its tools are generated from the same operation table, so they can never drift from the command line.
 
 Talking to a real ECU goes over XCP on Ethernet (ASAM XCP on Ethernet framing: every packet carries a LEN/CTR/FILL header). Two transports are supported: UDP (`transport=udp`, the default; every datagram is one XCP packet, CTR counts packets so a loss is detected) and TCP (`transport=tcp`; the byte stream is split at each LEN, CTR stays 0). `ecu_connect` keeps the loaded description — or opens `path` — and points the master at the ECU instead of the virtual slave; `ecu_disconnect` returns to the in-process demo ECU:
 

@@ -43,7 +43,7 @@ racket main.rkt
 
 窗口启动时自带一个合成演示 ECU（`examples/demo.a2l`），首启就有内容可看：勾选测量量开始采集，打开标定量进行编辑，改一下增益，看计算出的扭矩随之变化。
 
-无界面模式，每个进程执行一个操作（stdout 输出 JSON，成功退出码为 0）：
+无界面模式：每个进程执行一个操作，与 MCP 服务共用同一张操作表（`app/operations.rkt`）。stdout 输出 JSON；退出码 0 表示成功，1 表示操作出错（错误 JSON 照常输出），2 表示用法错误。`racket app/cli.rkt --help` 列出全部操作及其参数：
 
 ```bash
 racket app/cli.rkt a2l_demo
@@ -53,7 +53,7 @@ racket app/cli.rkt daq_start names=Demo.rpm,Demo.torque prescaler=10
 racket app/cli.rkt daq_poll
 ```
 
-MCP 客户端通过 stdio 连接 `racket app/mcp.rkt`；工具与上面的操作一一对应。
+MCP 客户端通过 stdio 连接 `racket app/mcp.rkt`；工具由同一张操作表生成，与命令行不会脱节。
 
 连接真实 ECU 走 XCP on Ethernet（ASAM XCP on Ethernet 的帧格式：每个包前面带 LEN/CTR/FILL 四字节头）。支持两种传输方式：UDP（`transport=udp`，默认；一个数据报就是一个 XCP 包，CTR 用来计数、发现丢包）和 TCP（`transport=tcp`；按字节流在每个包的 LEN 处切包，CTR 固定为 0）。`ecu_connect` 保留当前已加载的描述文件（或用 `path` 打开指定的），把主端从虚拟 ECU 切到真实 ECU；`ecu_disconnect` 切回进程内的演示 ECU：
 
