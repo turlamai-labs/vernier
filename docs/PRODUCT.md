@@ -77,7 +77,7 @@ agent 高效使用的前提是工具行为可预期：同一输入永远同一�
 | 阶段 | 内容 | 门禁 |
 | --- | --- | --- |
 | P0（本仓现状） | 骨架：A2L 解析 + 转换 + XCP 编解码 + 虚拟 ECU（DAQ/CAL/PGM 页复制）+ 会话层 + Glaze 路由 + 工作台首屏 + 验收脚本 | `raco test` 全绿 + schema check + `verify.rkt` 在真实 WebView 全部判定通过 |
-| P1 传输与语料 | XCP on UDP/TCP 传输（UDP、TCP 均已接入：主端与虚拟从站，CLI/MCP/路由可连真实 ECU；真实 ECU 在环证据待硬件）、工作台连接对话框、真实 A2L 语料回归集、headless CLI、MCP stdio 服务器（后两项已有） | 对拍虚拟 ECU 的契约测试 + 真实 A2L 语料逐点回归 +（有硬件时）真实 ECU 在环证据 |
+| P1 传输与语料 | XCP on UDP/TCP 传输（UDP、TCP 均已接入：主端与虚拟从站，CLI/MCP/路由可连真实 ECU；真实 ECU 在环证据待硬件；工作台连接对话框已接入）、真实 A2L 语料回归集、headless CLI、MCP stdio 服务器（后两项已有） | 对拍虚拟 ECU 的契约测试 + 真实 A2L 语料逐点回归 +（有硬件时）真实 ECU 在环证据 |
 | P2 标定文件 | PAR / DCM / HEX 读写、XCP PGM 编程（擦写 Flash）、标定量比较与合并 | 文件往返测试 + 编程在环证据 |
 | P3 测量记录 | MDF 4.x 写出、离线回放、DAQ 配置保存 | MDF 读回对拍 |
 | 后置（如实声明，非砍掉） | XCP on CAN / FlexRay、ODX 描述、标定量管理（版本/评审） | 格式规范与硬件/在环证据到位才立项 |

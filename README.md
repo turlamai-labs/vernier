@@ -22,7 +22,7 @@ Online calibration belongs to a closed, seat-licensed toolchain whose automation
 | Phase | Scope | State |
 | --- | --- | --- |
 | P0 | Engine: A2L parser, conversions, XCP codec + master, virtual ECU (DAQ / CAL pages / page copy), session, Glaze routes, workbench first screen, acceptance script | done |
-| P1 | Transports & automation: XCP on UDP/TCP, headless CLI, MCP stdio server | in progress — CLI and MCP faces exist; XCP on UDP and TCP are in (master and virtual slave, `ecu_connect` / `vernier_ecu_connect` with `transport`); next is the real-A2L regression corpus and the workbench connect dialog |
+| P1 | Transports & automation: XCP on UDP/TCP, headless CLI, MCP stdio server | in progress — CLI and MCP faces exist; XCP on UDP and TCP are in (master and virtual slave, `ecu_connect` / `vernier_ecu_connect` with `transport`); next is the real-A2L regression corpus |
 | P2 | Calibration files: PAR / DCM / HEX read-write, XCP programming (flash erase/write), compare and merge | pending |
 | P3 | Measurement files: MDF 4.x write, offline replay, DAQ configuration files | pending |
 
@@ -63,7 +63,7 @@ racket app/cli.rkt ecu_connect path=/path/to/ecu.a2l host=192.168.1.10 port=5555
 racket app/cli.rkt ecu_disconnect
 ```
 
-An ECU that does not answer fails with `err-xcp` (UDP connect timeout; TCP connection refused carries the `connect` detail) and a non-zero exit code; an unknown transport fails with `err-transport-target`. The same routes exist for the workbench (`POST api/ecu/connect`, `POST api/ecu/disconnect`); the workbench connect dialog is the next slice.
+An ECU that does not answer fails with `err-xcp` (UDP connect timeout; TCP connection refused carries the `connect` detail) and a non-zero exit code; an unknown transport fails with `err-transport-target`. In the workbench, "Connect to ECU…" in the title bar opens a dialog with the transport (UDP or TCP), host and port; the title bar then names the ECU in use and "Disconnect" returns to the built-in virtual ECU. The dialog calls the same routes (`POST api/ecu/connect`, `POST api/ecu/disconnect`).
 
 ## Documentation languages
 

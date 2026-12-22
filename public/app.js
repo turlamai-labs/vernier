@@ -32,6 +32,7 @@ var currentChar = null;     // name of the characteristic in the editor
 var currentRead = null;     // last characteristicRead result
 var page = 'work';
 var checksumState = null;   // 'ok' | 'differs' | null
+var transport = { kind: 'virtual' };   // virtual | udp | tcp (+ host, port)
 
 // ---- dom ----------------------------------------------------------------
 var $ = function (id) { return document.getElementById(id); };
@@ -69,6 +70,16 @@ function applyStaticText() {
   $('restoreBtn').textContent = t('action-restore');
   $('demoBtn').textContent = t('action-load-demo');
   $('openBtn').textContent = t('action-open-a2l');
+  $('connectBtn').textContent = t('action-connect-ecu');
+  $('dlgTitle').textContent = t('dialog-connect-title');
+  $('dlgHint').textContent = t('dialog-connect-hint');
+  $('lblTransport').textContent = t('label-transport');
+  $('lblHost').textContent = t('label-host');
+  $('lblPort').textContent = t('label-port');
+  $('dlgHost').placeholder = t('hint-host');
+  $('dlgDisconnect').textContent = t('action-disconnect');
+  $('dlgCancel').textContent = t('action-cancel');
+  $('dlgConnect').textContent = t('action-connect');
   $('measHead').textContent = t('section-measurements');
   $('daqStartBtn').textContent = t('action-start-daq');
   $('daqStopBtn').textContent = t('action-stop-daq');
@@ -96,6 +107,8 @@ function refreshModel() {
     measurements = results[1];
     characteristics = results[2];
     $('moduleChip').textContent = state.module || '—';
+    transport = state.transport || { kind: 'virtual' };
+    renderTransport();
     $('mMeas').textContent = String(state.measurements);
     $('mCal').textContent = String(state.characteristics);
     $('openBtn').title = state.path || '';
@@ -123,6 +136,12 @@ function boot() {
     if (q.get('char')) {
       selectCharacteristic(q.get('char'));
     }
+    // First-run entry points for the acceptance run: `dialog=connect`
+    // opens the dialog; `ecu=host:port/udp|tcp` connects as if the form
+    // was submitted; `ecu=virtual` returns to the built-in ECU.
+    if (q.get('ecu') === 'virtual') return disconnectFromEcu();
+    if (q.get('ecu')) return connectFromQuery(q.get('ecu'));
+    if (q.get('dialog') === 'connect') openConnectDialog();
     setStatus(daqRunning ? daqPhrase(Object.keys(measRows).length) : t('note-select-measurements'));
   }).catch(function (e) {
     setStatus(e.message || String(e), true);
@@ -467,6 +486,115 @@ $('openBtn').addEventListener('click', function () {
 $('daqStartBtn').addEventListener('click', daqStart);
 $('daqStopBtn').addEventListener('click', daqStop);
 $('checksumBtn').addEventListener('click', verifyChecksum);
+
+// ---- ECU connection ------------------------------------------------------
+// The strip shows which ECU the master talks to; the dialog changes it.
+// Connecting opens a new session on the same description, so the DAQ
+// list is re-armed afterwards when it was running.
+function renderTransport() {
+  var el = $('transportChip');
+  if (transport.kind === 'virtual') {
+    el.textContent = t('transport-virtual');
+  } else {
+    el.textContent = transport.kind.toUpperCase() + ' · ' + transport.host + ':' + transport.port;
+  }
+  el.title = t(transport.kind === 'virtual' ? 'transport-virtual' : 'transport-remote');
+}
+
+function openConnectDialog() {
+  var remote = transport.kind !== 'virtual';
+  $('dlgTransport').value = remote ? transport.kind : 'udp';
+  $('dlgHost').value = remote ? transport.host : '';
+  $('dlgPort').value = remote ? String(transport.port) : '';
+  $('dlgDisconnect').disabled = !remote;
+  $('dlgError').textContent = '';
+  $('connectDialog').showModal();
+  $('dlgHost').focus();
+}
+
+function closeConnectDialog() {
+  $('connectDialog').close();
+}
+
+function afterTransportChange() {
+  var wasRunning = daqRunning;
+  daqRunning = false;
+  clearInterval(daqTimer);
+  daqTimer = null;
+  $('daqBadge').textContent = t('phrase-daq-stopped');
+  $('daqBadge').className = 'badge';
+  $('daqStopBtn').disabled = true;
+  checksumState = null;
+  $('checksumNote').textContent = '';
+  return refreshModel().then(function () {
+    if (wasRunning) return daqStart();
+  });
+}
+
+$('connectBtn').addEventListener('click', openConnectDialog);
+
+$('dlgCancel').addEventListener('click', closeConnectDialog);
+
+// The one connect path: validation, the route, then the session swap.
+// `inDialog` keeps failures beside the fields when the user typed them.
+function connectTo(host, port, kind, inDialog) {
+  if (!host) {
+    if (!inDialog) return Promise.reject(new Error(t('err-host-missing')));
+    $('dlgError').textContent = t('err-host-missing');
+    $('dlgHost').focus();
+    return Promise.resolve();
+  }
+  if (!Number.isInteger(port) || port < 1 || port > 65535) {
+    if (!inDialog) return Promise.reject(new Error(t('err-port')));
+    $('dlgError').textContent = t('err-port');
+    $('dlgPort').focus();
+    return Promise.resolve();
+  }
+  $('dlgError').textContent = '';
+  $('dlgConnect').disabled = true;
+  return api('ecuConnect', { host: host, port: port, transport: kind }).then(function () {
+    closeConnectDialog();
+    setStatus(fmt('phrase-connected', kind.toUpperCase() + ' ' + host + ':' + port));
+    return afterTransportChange();
+  }).catch(function (e) {
+    if (inDialog) {
+      $('dlgError').textContent = e.message || String(e);
+      return null;
+    }
+    setStatus(e.message || String(e), true);
+    throw e;
+  }).then(function (r) {
+    $('dlgConnect').disabled = false;
+    return r;
+  });
+}
+
+function disconnectFromEcu() {
+  return api('ecuDisconnect').then(function () {
+    closeConnectDialog();
+    setStatus(t('phrase-disconnected'));
+    return afterTransportChange();
+  }).catch(function (e) {
+    $('dlgError').textContent = e.message || String(e);
+    setStatus(e.message || String(e), true);
+  }).then(function () {
+    $('dlgDisconnect').disabled = transport.kind === 'virtual';
+  });
+}
+
+function connectFromQuery(spec) {
+  // spec: host:port/transport
+  var m = /^([^:/]+):(\d+)\/(udp|tcp)$/.exec(spec);
+  if (!m) return Promise.resolve();
+  return connectTo(m[1], Number(m[2]), m[3], false);
+}
+
+$('connectForm').addEventListener('submit', function (ev) {
+  ev.preventDefault();
+  connectTo($('dlgHost').value.trim(), Number($('dlgPort').value.trim()), $('dlgTransport').value, true);
+});
+
+$('dlgDisconnect').addEventListener('click', disconnectFromEcu);
 
 // ---- theme ---------------------------------------------------------------
 (function initTheme() {

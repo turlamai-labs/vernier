@@ -43,8 +43,18 @@ One window, three regions, no tabs:
   `aria-current`.
 - **Instrumentation strip (top of main)** — module name, measurement and
   characteristic counts, the page selector and the page actions (burn,
-  restore). File actions (open A2L, load demo) live in the title bar:
-  they act on the description, not on the ECU.
+  restore). File actions (open A2L, load demo) and the ECU action
+  (connect to ECU) live in the title bar: they act on the description or
+  on the ECU, not on the page. The title bar also names the ECU the
+  master talks to ("Virtual ECU", or "UDP · host:port" / "TCP · host:port").
+- **Connect dialog** — opened from "Connect to ECU…": transport (UDP or
+  TCP), host and port, with Connect, Disconnect (only when a real ECU is
+  connected) and Cancel. The explanation says what changes: reads and
+  writes go to that ECU over XCP, the loaded description stays. A failed
+  connect keeps the dialog open and names the reason beside the fields;
+  Escape and Cancel never connect. A port outside 1–65535 or an empty
+  host is refused before any request. Connecting swaps the session on
+  the same description; a running DAQ is restarted on the new session.
 - **Measurement table** — one row per ticked measurement: name, value
   (formatted with the A2L conversion), raw, unit, address, description.
   The newest frame updates the value cells in place every poll; column
@@ -105,6 +115,13 @@ checksums match.
   title bar. Status line was pushed off-screen by the flex layout; the
   body now owns the viewport height and the layout clips. Evidence
   screenshots delivered in chat for the owner's design pass.
+- 2026-12-22 — connect dialog landed (transport / host / port over the
+  same `api/ecu/connect` route the CLI uses). The ECU chip first sat in
+  the strip and wrapped the page actions at 1440 px once a TCP address
+  was shown; it moved to the title bar next to the connect action.
+  `verify.rkt` now drives the real path: a TCP face on a second virtual
+  ECU stands in for the real one, the page connects, the DAQ restarts on
+  the new session, and `ecu=virtual` returns to the built-in ECU.
 
 ## Family alignment
 
