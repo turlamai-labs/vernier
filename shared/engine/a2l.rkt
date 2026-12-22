@@ -354,17 +354,22 @@
     (a2l-group (first args) (arg args 1) (equal? (string-upcase (arg args 2 "")) "ROOT")
                (refs "REF_MEASUREMENT") (refs "REF_CHARACTERISTIC") (refs "REF_FUNCTION"))))
 
-;; A2L nests MODULE inside PROJECT when a project block exists and at the
-;; top level otherwise; find the first MODULE either way.
+;; A2L nests MODULE inside PROJECT when a project block exists and at
+;; the top level otherwise; find the first MODULE either way. Files
+;; written by configuration tools often list their blocks with no
+;; MODULE wrapper at all; the root then stands in for the module so
+;; nothing in the file is silently dropped.
 (define (find-module node)
-  (or (node-child node "MODULE")
-      (for/or ([c (in-list (a2l-node-children node))])
-        (find-module c))))
+  (define (search n)
+    (or (node-child n "MODULE")
+        (for/or ([c (in-list (a2l-node-children n))])
+          (search c))))
+  (or (search node) node))
 
 (define (build-model root)
   (define mod (find-module root))
-  (define nodes (if mod (a2l-node-children mod) '()))
-  (define args (if mod (a2l-node-args mod) '()))
+  (define nodes (a2l-node-children mod))
+  (define args (a2l-node-args mod))
   (a2l-model (arg args 0 "") (arg args 1 "")
              (collect-measurements nodes)
              (collect-characteristics nodes)
