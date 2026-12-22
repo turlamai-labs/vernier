@@ -69,6 +69,27 @@
 /end MODULE"))
     (check-equal? (a2l-model-name m) "M"))
 
+  ;; Configuration tools (Vector MICROSAR converters) write fragments
+  ;; that list their blocks at the top level with no MODULE wrapper.
+  (test-case "blocks listed without a MODULE wrapper are kept"
+    (define m (parse-a2l "
+/begin RECORD_LAYOUT RL_UBYTE FNC_VALUES 1 UBYTE ROW_DIR DIRECT
+/end RECORD_LAYOUT
+/begin GROUP CanTrcv \"\"
+  /begin REF_MEASUREMENT
+  /end REF_MEASUREMENT
+/end GROUP"))
+    (check-equal? (a2l-model-name m) "")
+    (check-equal? (length (a2l-model-record-layouts m)) 1)
+    (check-equal? (a2l-group-name (first (a2l-model-groups m))) "CanTrcv"))
+
+  ;; A file with a large C-style header comment and no content at all
+  ;; must still parse (an empty model, not an error).
+  (test-case "a comment-only file yields an empty model"
+    (define m (parse-a2l "/*******************************\n * Vector-style header\n *******************************/\n"))
+    (check-equal? (a2l-model-name m) "")
+    (check-true (null? (a2l-model-measurements m))))
+
   ;; ---- conversions ------------------------------------------------------------
   (test-case "little and big endian raw values"
     (check-equal? (raw-bytes->value (bytes 1 0) 'UWORD 'little) 1)

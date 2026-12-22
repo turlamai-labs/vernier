@@ -33,6 +33,14 @@ semver.
   packet, a full session over loopback TCP compared against the in-process
   link (values, writes, DAQ stream), a slave serving the next master after
   the first one closes, and a refused connection.
+
+### Fixed
+
+- A2L files written by configuration tools (Vector MICROSAR converters)
+  list their blocks at the top level with no MODULE wrapper; the parser
+  used to drop everything in them and still report success. The root
+  now stands in for the module, so record layouts and groups in such
+  files are kept.
 - Tests: framing round trip and malformed datagrams, a full session over
   a loopback UDP socket compared against the in-process link (values,
   writes, multi-packet map reads, burn with the on-flash callback, DAQ
