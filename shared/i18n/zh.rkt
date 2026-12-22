@@ -23,6 +23,24 @@
    'filter-a2l "ASAM MCD-2 MC 描述文件"
    'dialog-open-a2l "打开 A2L 描述文件"
 
+   ;; ---- ECU 连接 ----
+   'action-connect-ecu "连接 ECU…"
+   'dialog-connect-title "连接 ECU"
+   'dialog-connect-hint "读写将通过 XCP 发到这台 ECU，而不是内置的虚拟 ECU；已加载的描述文件保持不变。"
+   'label-transport "传输方式"
+   'label-host "主机"
+   'label-port "端口"
+   'hint-host "例如 192.168.1.10"
+   'action-connect "连接"
+   'action-disconnect "断开"
+   'action-cancel "取消"
+   'transport-virtual "虚拟 ECU"
+   'transport-remote "通过 XCP 连接的真实 ECU，读写都发到它。"
+   'phrase-connected "已通过 ~a 连接到 ECU。"
+   'phrase-disconnected "已切回内置的虚拟 ECU。"
+   'err-host-missing "请填写 ECU 的主机名或 IP 地址。"
+   'err-port "端口必须是 1 到 65535 之间的整数。"
+
    ;; ---- 页 ----
    'label-page "页"
    'page-work "工作页"

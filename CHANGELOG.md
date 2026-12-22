@@ -29,11 +29,22 @@ semver.
   `ecu_connect` / `vernier_ecu_connect` and `POST api/ecu/connect` take a
   `transport` argument (`udp`, the default, or `tcp`); an unknown value
   fails with `err-transport-target`.
-- Tests: stream splitting with two packets in one write and a half
-  packet, a full session over loopback TCP compared against the in-process
-  link (values, writes, DAQ stream), a slave serving the next master after
-  the first one closes, and a refused connection.
+- Tests: framing round trip and malformed datagrams, stream splitting
+  with two packets in one write and a half packet, a full session over
+  loopback UDP and over loopback TCP compared against the in-process
+  link (values, writes, multi-packet map reads, burn with the on-flash
+  callback, DAQ stream), peer release after DISCONNECT, a TCP slave
+  serving the next master after the first one closes, the connect
+  timeout and a refused connection.
 
+- **Workbench connect dialog**: "Connect to ECU…" in the title bar opens
+  a dialog with the transport (UDP or TCP), host and port, Connect,
+  Disconnect and Cancel. The title bar names the ECU in use (virtual, or
+  the UDP/TCP address). A failed connect keeps the dialog open with the
+  reason beside the fields; connecting restarts a running measurement on
+  the new session. `verify.rkt` drives this path against a TCP face on a
+  second virtual ECU. First-run query entries for the acceptance run:
+  `?dialog=connect`, `?ecu=host:port/udp|tcp`, `?ecu=virtual`.
 ### Fixed
 
 - A2L files written by configuration tools (Vector MICROSAR converters)
@@ -41,10 +52,6 @@ semver.
   used to drop everything in them and still report success. The root
   now stands in for the module, so record layouts and groups in such
   files are kept.
-- Tests: framing round trip and malformed datagrams, a full session over
-  a loopback UDP socket compared against the in-process link (values,
-  writes, multi-packet map reads, burn with the on-flash callback, DAQ
-  stream), peer release after DISCONNECT and the connect timeout.
 
 ### Changed
 

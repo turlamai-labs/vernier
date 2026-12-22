@@ -22,7 +22,7 @@
 | 阶段 | 范围 | 状态 |
 | --- | --- | --- |
 | P0 | 引擎：A2L 解析、值转换、XCP 编解码 + 主站、虚拟 ECU（DAQ / 标定页 / 页复制）、会话、Glaze 路由、工作台首屏、验收脚本 | 完成 |
-| P1 | 传输与自动化：XCP on UDP/TCP、headless CLI、MCP stdio 服务器 | 进行中——CLI 与 MCP 面已可用；XCP on UDP 与 TCP 已接入（主端与虚拟从站，`ecu_connect` / `vernier_ecu_connect` 带 `transport` 参数）；下一步是真实 A2L 语料回归与工作台连接对话框 |
+| P1 | 传输与自动化：XCP on UDP/TCP、headless CLI、MCP stdio 服务器 | 进行中——CLI 与 MCP 面已可用；XCP on UDP 与 TCP 已接入（主端与虚拟从站，`ecu_connect` / `vernier_ecu_connect` 带 `transport` 参数）；下一步是真实 A2L 语料回归 |
 | P2 | 标定文件：PAR / DCM / HEX 读写、XCP 编程（Flash 擦写）、比较与合并 | 待办 |
 | P3 | 测量文件：MDF 4.x 写出、离线回放、DAQ 配置文件 | 待办 |
 
@@ -63,7 +63,7 @@ racket app/cli.rkt ecu_connect path=/path/to/ecu.a2l host=192.168.1.10 port=5555
 racket app/cli.rkt ecu_disconnect
 ```
 
-ECU 不应答时返回 `err-xcp`（UDP 是 connect 超时；TCP 连接被拒绝时附带 `connect` 细节），退出码非零；传输方式填错返回 `err-transport-target`。工作台也暴露同样的路由（`POST api/ecu/connect`、`POST api/ecu/disconnect`）；工作台里的连接对话框是下一步。
+ECU 不应答时返回 `err-xcp`（UDP 是 connect 超时；TCP 连接被拒绝时附带 `connect` 细节），退出码非零；传输方式填错返回 `err-transport-target`。工作台里点标题栏的“连接 ECU…”，填传输方式（UDP 或 TCP）、主机和端口即可；连上后标题栏显示当前 ECU，对话框里的“断开”切回内置的虚拟 ECU。对话框走的是同样的路由（`POST api/ecu/connect`、`POST api/ecu/disconnect`）。
 
 ## 文档语言
 

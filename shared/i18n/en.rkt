@@ -24,6 +24,24 @@
    'filter-a2l "ASAM MCD-2 MC description"
    'dialog-open-a2l "Open an A2L description"
 
+   ;; ---- ECU connection ----
+   'action-connect-ecu "Connect to ECU…"
+   'dialog-connect-title "Connect to an ECU"
+   'dialog-connect-hint "Reads and writes go to this ECU over XCP instead of the built-in virtual ECU. The loaded description stays as it is."
+   'label-transport "Transport"
+   'label-host "Host"
+   'label-port "Port"
+   'hint-host "e.g. 192.168.1.10"
+   'action-connect "Connect"
+   'action-disconnect "Disconnect"
+   'action-cancel "Cancel"
+   'transport-virtual "Virtual ECU"
+   'transport-remote "Real ECU over XCP. Reads and writes go to it."
+   'phrase-connected "Connected to the ECU over ~a."
+   'phrase-disconnected "Back to the built-in virtual ECU."
+   'err-host-missing "Enter the host name or IP address of the ECU."
+   'err-port "The port must be a whole number between 1 and 65535."
+
    ;; ---- pages ----
    'label-page "Page"
    'page-work "Working page"

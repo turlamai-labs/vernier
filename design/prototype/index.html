@@ -16,8 +16,10 @@
 <header class="topbar">
   <span class="brand">Vernier</span>
   <span class="tagline">XCP calibration workbench: read it, change it, prove it</span>
+  <span class="transport">UDP · 192.168.1.10:5555</span>
   <button>Load demo</button>
   <button>Open A2L…</button>
+  <button>Connect to ECU…</button>
   <button class="quiet theme-toggle" aria-label="Switch theme" onclick="document.documentElement.dataset.theme = document.documentElement.dataset.theme === 'light' ? 'dark' : 'light'">
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg>
   </button>
@@ -104,6 +106,34 @@
 </div>
 
 <footer class="status">Measuring every 10 ms · 6 signals [4878 ms]</footer>
+
+<!-- Connect dialog: the three fields the engine needs; the error stays
+     beside the fields, Escape and Cancel close without connecting. -->
+<dialog class="dialog" id="connectDialog" open>
+  <h2>Connect to an ECU</h2>
+  <p class="note">Reads and writes go to this ECU over XCP instead of the built-in virtual ECU. The loaded description stays as it is.</p>
+  <form method="dialog">
+    <div class="field">
+      <label for="p-transport">Transport</label>
+      <select id="p-transport"><option>UDP</option><option>TCP</option></select>
+    </div>
+    <div class="field">
+      <label for="p-host">Host</label>
+      <input id="p-host" value="192.168.1.10" spellcheck="false">
+    </div>
+    <div class="field">
+      <label for="p-port">Port</label>
+      <input id="p-port" class="port" value="5555" inputmode="numeric">
+    </div>
+    <p class="field-error">The ECU did not answer. Check the address and that the ECU is running.</p>
+    <div class="actions">
+      <button>Disconnect</button>
+      <span class="spacer"></span>
+      <button>Cancel</button>
+      <button class="primary">Connect</button>
+    </div>
+  </form>
+</dialog>
 
 </body>
 </html>

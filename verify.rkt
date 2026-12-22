@@ -22,6 +22,7 @@
          glaze
          "main.rkt"
          "shared/engine/main.rkt"
+         "shared/engine/xcp.rkt"
          (prefix-in en: "shared/i18n/en.rkt")
          (prefix-in zh: "shared/i18n/zh.rkt"))
 
@@ -154,7 +155,58 @@
                           (hash-ref result 'differs)
                           (hash-ref result 'burned))))
 
-             ;; Gate 5: the Chinese face renders from the same engine
+             ;; Gate 6: the connect dialog's path over a real socket. A TCP
+             ;; face on a second virtual ECU stands in for the real one;
+             ;; the page connects through the same code the form submits,
+             ;; the DAQ must restart on the new session, and `ecu=virtual`
+             ;; returns to the built-in ECU.
+             (define tcp-ok? #f)
+             (define tcp-back-ok? #f)
+             (define tcp-shot #f)
+             (define dialog-shot #f)
+             (when daq-running?
+               (define slave (start-virtual-ecu #:tcp-port 0))
+               (define port (virtual-ecu-tcp-port slave))
+               (trace "[verify] tcp slave port=~a" port)
+               (define (transport-kind)
+                 (with-handlers ([exn:fail? (lambda (_) #f)])
+                   (engine
+                    (lambda ()
+                      (hash-ref (hash-ref (model-summary (current-session)) 'transport) 'kind)))))
+               ;; The dialog as the user opens it (capture only).
+               (webview-navigate wv (with-query url "dialog=connect"))
+               (sleep 1.5)
+               (set! dialog-shot (webview-capture! wv))
+               (trace "[verify] gate6 dialog-shot=~a" dialog-shot)
+               (when dialog-shot
+                 (printf "[verify] dialog screenshot = ~a\n" dialog-shot))
+               (define (frames-arriving?)
+                 (engine
+                  (lambda ()
+                    (define p (daq-poll (current-session)))
+                    (and (hash-ref p 'running #f)
+                         (pair? (hash-ref p 'frames '()))))))
+               (webview-navigate wv (with-query url "connect=1"
+                                      (format "ecu=127.0.0.1:~a/tcp" port)))
+               (set! tcp-ok?
+                     (wait-until
+                       (lambda ()
+                         (and (equal? (transport-kind) "tcp")
+                              (with-handlers ([exn:fail? (lambda (_) #f)])
+                                (frames-arriving?))))
+                       15000))
+               (trace "[verify] gate6 tcp-connected=~a" tcp-ok?)
+               (when tcp-ok?
+                 (sleep 1)
+                 (set! tcp-shot (webview-capture! wv))
+                 (trace "[verify] gate6 shot=~a" tcp-shot))
+               (webview-navigate wv (with-query url "connect=1" "ecu=virtual"))
+               (set! tcp-back-ok?
+                     (wait-until (lambda () (equal? (transport-kind) "virtual")) 15000))
+               (trace "[verify] gate6 back-to-virtual=~a" tcp-back-ok?)
+               (stop-virtual-ecu! slave))
+
+             ;; Gate 7: the Chinese face renders from the same engine
              ;; strings (the language comes from the WebView locale; the
              ;; route-level string table is what the page displays).
              (define zh-strings-ok?
@@ -170,6 +222,10 @@
                          (cons 'capture (shot-ok? shot))
                          (cons 'editor-capture (shot-ok? editor-shot))
                          (cons 'calibration-loop cal-loop-ok?)
+                         (cons 'tcp-connect tcp-ok?)
+                         (cons 'dialog-capture (shot-ok? dialog-shot))
+                         (cons 'tcp-capture (shot-ok? tcp-shot))
+                         (cons 'back-to-virtual tcp-back-ok?)
                          (cons 'i18n-aligned zh-strings-ok?)))
              (trace "[verify] closing window")
              (webview-close wv)

@@ -422,3 +422,78 @@ canvas.chart {
 }
 
 .status .err { color: var(--error); }
+
+/* ---- connect dialog -------------------------------------------------------
+   One short form: transport, host, port. The field error stays inside the
+   dialog so the user corrects it where they typed it; the strip badge
+   carries the transport in use when the dialog is closed. */
+
+dialog.dialog {
+  background: var(--surface-1);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 16px 18px;
+  width: 400px;
+  max-width: calc(100vw - 32px);
+  margin: auto;
+}
+
+dialog.dialog::backdrop {
+  background: rgba(0, 0, 0, 0.55);
+}
+
+dialog.dialog h2 {
+  margin: 0 0 4px;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+dialog.dialog .field {
+  display: grid;
+  grid-template-columns: 84px 1fr;
+  align-items: center;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+dialog.dialog .field label {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+dialog.dialog input {
+  font-family: var(--mono);
+  font-variant-numeric: tabular-nums;
+}
+
+dialog.dialog input.port {
+  width: 110px;
+}
+
+dialog.dialog .actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 16px;
+}
+
+dialog.dialog .actions .spacer { flex: 1; }
+
+dialog.dialog .field-error {
+  min-height: 16px;
+  margin: 8px 0 0 92px;
+  font-size: 12px;
+  color: var(--error);
+}
+
+/* The ECU the master talks to, in the title bar next to the connect
+   action. Kept out of the strip: the strip holds description and page
+   facts and must not wrap at 1440 px. */
+.topbar .transport {
+  color: var(--muted);
+  font-size: 12px;
+  font-family: var(--mono);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
