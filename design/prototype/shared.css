@@ -487,6 +487,16 @@ dialog.dialog .field-error {
   color: var(--error);
 }
 
+/* The staged installer path in the About dialog: a file name the user
+   runs by hand, so monospace and wrapped anywhere (paths have no spaces). */
+dialog.dialog .path {
+  margin: 4px 0 0;
+  font-size: 12px;
+  font-family: var(--mono);
+  word-break: break-all;
+  color: var(--text);
+}
+
 /* The ECU the master talks to, in the title bar next to the connect
    action. Kept out of the strip: the strip holds description and page
    facts and must not wrap at 1440 px. */

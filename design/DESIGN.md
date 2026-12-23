@@ -55,6 +55,17 @@ One window, three regions, no tabs:
   Escape and Cancel never connect. A port outside 1–65535 or an empty
   host is refused before any request. Connecting swaps the session on
   the same description; a running DAQ is restarted on the new session.
+- **About dialog** — opened from "About Vernier…" in the title bar: the
+  app name, the running version, and one sentence from the engine about
+  updates (checking, up to date, a version available, downloading,
+  downloaded, cancelled, or cannot verify right now). Opening the dialog
+  starts a check unless the engine already settled on a state worth
+  keeping (an available or staged update). The actions are only the ones
+  the current state allows: "Check for updates" whenever nothing is
+  running, "Download update" only when a version is available. Nothing
+  downloads without that button; Escape and Close never download. A
+  downloaded installer is named by path in monospace and run by the
+  user; the app does not launch it itself.
 - **Measurement table** — one row per ticked measurement: name, value
   (formatted with the A2L conversion), raw, unit, address, description.
   The newest frame updates the value cells in place every poll; column
@@ -122,6 +133,16 @@ checksums match.
   `verify.rkt` now drives the real path: a TCP face on a second virtual
   ECU stands in for the real one, the page connects, the DAQ restarts on
   the new session, and `ecu=virtual` returns to the built-in ECU.
+- 2026-12-23 — About dialog landed over `api/app/meta` and the three
+  `api/app/update-*` routes (`appUpdateCheck` / `appUpdateDownload` /
+  `appUpdateState`). First sketch auto-checked on startup; dropped
+  because the workbench is local-first and a check phones home on every
+  launch. The check now lives behind the About button, the dialog polls
+  the engine state every 500 ms while a check or download runs, and the
+  engine's own localized sentence is shown as is. The app icon
+  (`assets/icon-512.png`: a caliper, accent bar with muted ticks and a
+  success-colour slider) is consumed by the macOS (.icns), Windows (.ico)
+  and Linux (.png) package legs.
 
 ## Family alignment
 

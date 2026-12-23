@@ -15,11 +15,19 @@ semver.
   public key, selects the artifact for the installed package format (MSI /
   DMG / tar.gz) and stages it under the data directory; three non-blocking
   routes (`api/app/update-check`, `update-download`, `update-state`) expose
-  it (the workbench entry point lands with the next UI slice). The release
+  it. The release
   pipeline (`release.yml`) builds the macOS DMG, Windows MSI and Linux
   tar.gz, refuses to release without the signing key, signs the feed and
   verifies every staged asset offline before publishing. glaze pin moves to
   the main commit that carries `glaze/managed-update` and Waybill.
+- **About dialog with the update entry**: "About Vernier…" in the title
+  bar shows the version and the engine's update sentence, starts a check
+  when opened, offers "Check for updates" and, when a version is
+  available, "Download update"; a staged installer is named by path for
+  the user to run. Nothing downloads without the button.
+- **App icon** (`assets/icon-512.png`, a caliper in the app's accent,
+  muted and success colours), consumed by the macOS (.icns), Windows
+  (.ico) and Linux (.png) package legs.
 
 ### Changed
 

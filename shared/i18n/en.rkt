@@ -20,6 +20,12 @@
    'update-downloaded "Vernier ~a is downloaded. Run the installer to upgrade; your calibration files are untouched."
    'update-cancelled "The update download was cancelled."
    'update-error "Updates cannot be verified right now. Check your connection and try again later; nothing was installed."
+   'action-about "About Vernier…"
+   'label-version "Version ~a"
+   'action-check-updates "Check for updates"
+   'action-download-update "Download update"
+   'action-close "Close"
+   'label-installer "Installer: ~a"
 
    ;; ---- description ----
    'section-description "ECU description"

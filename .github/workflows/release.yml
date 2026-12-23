@@ -84,6 +84,18 @@ jobs:
       # the bundle is ad-hoc signed ("-" identity). That keeps the app
       # launchable locally but Gatekeeper still warns on first launch; the
       # production-signing checklist in docs/PRODUCT.md stays open.
+      - name: App icon (icns from icon-512.png)
+        run: |
+          ICONSET=dist/icon.iconset
+          mkdir -p dist "$ICONSET"
+          for spec in 16 32 128 256 512; do
+            sips -z $spec $spec assets/icon-512.png --out "$ICONSET/icon_${spec}x${spec}.png" >/dev/null
+            dbl=$((spec * 2))
+            sips -z $dbl $dbl assets/icon-512.png --out "$ICONSET/icon_${spec}x${spec}@2x.png" >/dev/null
+          done
+          iconutil -c icns "$ICONSET" -o dist/Vernier.icns
+          rm -rf "$ICONSET"
+
       - name: Package app bundle and DMG
         run: |
           set -euo pipefail
@@ -93,11 +105,16 @@ jobs:
             --version "$VERSION" \
             --publisher 'Turing Lambda' \
             --identifier com.turlamai.vernier \
+            --icon dist/Vernier.icns \
             --sign - \
             --installer \
             --out dist
           test -f dist/Vernier.app
           test -f dist/Vernier.dmg
+          # glaze copies the .icns into the bundle and points
+          # CFBundleIconFile at it; a missing icon is a release defect.
+          test -f dist/Vernier.app/Contents/Resources/Vernier.icns
+          /usr/libexec/PlistBuddy -c "Print :CFBundleIconFile" dist/Vernier.app/Contents/Info.plist | grep -qx 'Vernier.icns'
           mv dist/Vernier.dmg "vernier-$VERSION-macos-arm64.dmg"
 
       - name: Portable zip (.app at the archive root)
@@ -155,6 +172,22 @@ jobs:
         shell: bash
         run: dotnet tool install --global wix --version 5.0.2
 
+      - name: App icon (ico from icon-512.png)
+        shell: pwsh
+        run: |
+          Add-Type -AssemblyName System.Drawing
+          New-Item -ItemType Directory -Force dist | Out-Null
+          $src = [System.Drawing.Image]::FromFile("$PWD/assets/icon-512.png")
+          $bmp = New-Object System.Drawing.Bitmap 256, 256
+          $g = [System.Drawing.Graphics]::FromImage($bmp)
+          $g.InterpolationMode = 'HighQualityBicubic'
+          $g.DrawImage($src, 0, 0, 256, 256)
+          $icon = [System.Drawing.Icon]::FromHandle($bmp.GetHicon())
+          $fs = [System.IO.File]::Create("$PWD/dist/Vernier.ico")
+          $icon.Save($fs)
+          $fs.Close()
+          $g.Dispose(); $bmp.Dispose(); $src.Dispose()
+
       - name: Package (MSI installer + portable zip)
         shell: bash
         run: |
@@ -168,6 +201,7 @@ jobs:
             --version "$VERSION" \
             --publisher 'Turing Lambda' \
             --identifier com.turlamai.vernier \
+            --icon dist/Vernier.ico \
             --installer \
             --out dist
           test -f dist/Vernier.msi
@@ -224,6 +258,8 @@ jobs:
 
       # The portable runtime is the Linux installation shape the updater
       # installs (tar.gz); no package-manager packages are claimed yet.
+      # The icon is passed so the Linux package chain consumes it once it
+      # is enabled (a tar.gz has no icon slot of its own).
       - name: Package (portable runtime)
         run: |
           set -euo pipefail
@@ -231,6 +267,7 @@ jobs:
             --entry main.rkt \
             --name Vernier \
             --version "$VERSION" \
+            --icon assets/icon-512.png \
             --out dist
           (cd dist && tar czf "../vernier-$VERSION-linux-x64.tar.gz" \
             $(ls | grep -v -E '\.(sha256|deb|rpm|AppImage)$' | grep -v '^AppDir$'))

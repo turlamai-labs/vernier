@@ -20,6 +20,7 @@
   <button>Load demo</button>
   <button>Open A2L…</button>
   <button>Connect to ECU…</button>
+  <button id="aboutBtn">About Vernier…</button>
   <button class="quiet theme-toggle" aria-label="Switch theme" onclick="document.documentElement.dataset.theme = document.documentElement.dataset.theme === 'light' ? 'dark' : 'light'">
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg>
   </button>
@@ -131,6 +132,23 @@
       <span class="spacer"></span>
       <button>Cancel</button>
       <button class="primary">Connect</button>
+    </div>
+  </form>
+</dialog>
+
+<!-- About dialog: the version, the update sentence from the engine and the
+     one action the current state allows (check again / download). Opening it
+     starts a check; a downloaded installer is named by path and run by the
+     user. Escape and Close never download anything. -->
+<dialog class="dialog" id="aboutDialog" open>
+  <h2>Vernier</h2>
+  <p class="note">Version 0.1.0</p>
+  <p class="note">Vernier 0.2.0 is available. Download it to install.</p>
+  <form method="dialog">
+    <div class="actions">
+      <button>Download update</button>
+      <span class="spacer"></span>
+      <button>Close</button>
     </div>
   </form>
 </dialog>

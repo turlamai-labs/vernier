@@ -71,6 +71,9 @@ function applyStaticText() {
   $('demoBtn').textContent = t('action-load-demo');
   $('openBtn').textContent = t('action-open-a2l');
   $('connectBtn').textContent = t('action-connect-ecu');
+  $('aboutBtn').textContent = t('action-about');
+  $('aboutTitle').textContent = t('app-name');
+  $('aboutCloseBtn').textContent = t('action-close');
   $('dlgTitle').textContent = t('dialog-connect-title');
   $('dlgHint').textContent = t('dialog-connect-hint');
   $('lblTransport').textContent = t('label-transport');
@@ -595,6 +598,76 @@ $('connectForm').addEventListener('submit', function (ev) {
 });
 
 $('dlgDisconnect').addEventListener('click', disconnectFromEcu);
+
+// ---- About and updates ---------------------------------------------------
+// The engine owns the update state (check / download run on its worker);
+// the dialog shows the sentence the engine wrote for that state and the
+// one action the state allows. Nothing downloads without the button.
+var aboutOpen = false;
+var aboutTimer = null;
+
+function aboutRender(r) {
+  var st = (r && r.state) || {};
+  var phase = st.phase || 'idle';
+  $('aboutUpdate').textContent = r ? r.phrase : '';
+  var busy = phase === 'checking' || phase === 'downloading';
+  $('aboutCheckBtn').disabled = busy;
+  $('aboutCheckBtn').textContent = t('action-check-updates');
+  $('aboutDownloadBtn').style.display = phase === 'available' ? '' : 'none';
+  $('aboutDownloadBtn').disabled = busy;
+  $('aboutDownloadBtn').textContent = t('action-download-update');
+  $('aboutPath').textContent = phase === 'downloaded' && st.downloadedPath
+    ? fmt('label-installer', st.downloadedPath) : '';
+  if (busy) {
+    // Poll while the engine works; stop as soon as the phase settles.
+    clearTimeout(aboutTimer);
+    aboutTimer = setTimeout(function () {
+      if (aboutOpen) api('appUpdateState').then(aboutRender).catch(aboutFailed);
+    }, 500);
+  }
+}
+
+function aboutFailed(e) {
+  $('aboutUpdate').textContent = e.message || String(e);
+  $('aboutCheckBtn').disabled = false;
+}
+
+function openAbout() {
+  aboutOpen = true;
+  api('appMeta').then(function (m) {
+    $('aboutVersion').textContent = fmt('label-version', m.version);
+  }).catch(function () { $('aboutVersion').textContent = ''; });
+  $('aboutDialog').showModal();
+  api('appUpdateState').then(function (r) {
+    var phase = (r.state && r.state.phase) || 'idle';
+    // Opening the About dialog is the manual check; a state the engine
+    // already settled (a found or staged update) is kept as it is.
+    if (phase === 'idle' || phase === 'up-to-date' || phase === 'error' || phase === 'cancelled') {
+      return api('appUpdateCheck');
+    }
+    return r;
+  }).then(aboutRender).catch(aboutFailed);
+}
+
+function closeAbout() {
+  aboutOpen = false;
+  clearTimeout(aboutTimer);
+  $('aboutDialog').close();
+}
+
+$('aboutBtn').addEventListener('click', openAbout);
+$('aboutCloseBtn').addEventListener('click', closeAbout);
+$('aboutDialog').addEventListener('cancel', function () { aboutOpen = false; clearTimeout(aboutTimer); });
+$('aboutForm').addEventListener('submit', function (ev) {
+  ev.preventDefault();
+  closeAbout();
+});
+$('aboutCheckBtn').addEventListener('click', function () {
+  api('appUpdateCheck').then(aboutRender).catch(aboutFailed);
+});
+$('aboutDownloadBtn').addEventListener('click', function () {
+  api('appUpdateDownload').then(aboutRender).catch(aboutFailed);
+});
 
 // ---- theme ---------------------------------------------------------------
 (function initTheme() {
