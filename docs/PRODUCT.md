@@ -91,6 +91,8 @@ agent 高效使用的前提是工具行为可预期：同一输入永远同一�
 
 ## 发版门禁清单（首个 tag 前逐项销）
 
-- [ ] `assets/icon-512.png`（macos/windows/linux 三腿都消费）
-- [ ] `release.yml` + `shared/engine/updater.rkt`（Ed25519 签名更新 feed）
+- [x] `assets/icon-512.png`（macos/windows/linux 三腿都消费；Linux 的 tar.gz 没有图标位，`--icon` 已传入，启用 deb/AppImage 链时直接生效）
+- [x] `release.yml` + `shared/engine/updater.rkt`（Ed25519 签名更新 feed；glaze/managed-update + Waybill 传输，按安装包格式选包，发布前离线校验）
 - [ ] 声明平台实装冒烟（安装、首启、核心旅程、升级/恢复）
+- [x] 工作台里的更新入口（标题栏“关于 Vernier…”对话框：版本、引擎给出的更新状态文案、检查 / 下载按钮；下载完成后显示安装包路径，由用户运行安装）
+- [x] macOS Developer ID 签名与公证（`release.yml` 消费仓 secret `DEVELOPER_ID_P12_B64` 等五件套：.app 与 DMG 均 Developer ID 签名、公证、staple，并用 `spctl` 验证；凭据缺失时不会静默退回 ad-hoc 签名，除非把仓变量 `VERNIER_UNSIGNED_RELEASE_APPROVED` 设为 `true`）

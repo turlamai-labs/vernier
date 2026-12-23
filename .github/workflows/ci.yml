@@ -22,10 +22,16 @@ jobs:
           version: stable
           distribution: full
 
-      # Family pin: the tagged glaze release this slice was built against
-      # (same pin as the canal pipeline).
+      # Family pin: the glaze main commit this slice was built against. The
+      # updater (shared/engine/updater.rkt) needs glaze/managed-update and
+      # the Waybill-backed HTTPS transfer, which the previous tag lacked.
       - name: Install glaze
-        run: raco pkg install --auto --no-docs --skip-installed git+https://github.com/turlamai/glaze.git#e2731a3a1440c9cf705f2c0e77b945a3dec05e79
+        run: raco pkg install --auto --no-docs --skip-installed git+https://github.com/turlamai/glaze.git#37a150db71407fbe9835142b34ae7930b5a9dda9
+
+      # the updater verifies manifests through the crypto package (libcrypto
+      # FFI bundled with the Racket distribution)
+      - name: Install crypto
+        run: raco pkg install --auto --no-docs --skip-installed crypto
 
       # The agent entry points are generated from a Keel operation table (#6).
       - name: Install keel and mcp-stdio
@@ -36,14 +42,14 @@ jobs:
       - name: Version consistency
         run: bash scripts/check-release-version.sh
 
-      - name: Engine and agent-face tests
-        run: raco test tests/engine.rkt tests/operations-test.rkt main.rkt shared/engine/main.rkt
+      - name: Engine, agent-face and updater tests
+        run: raco test tests/engine.rkt tests/operations-test.rkt main.rkt shared/engine/main.rkt shared/engine/updater-test.rkt
 
       - name: Schema check (zero breaking)
         run: raco glaze schema check --json
 
-      - name: Entry and acceptance modules compile
-        run: raco make main.rkt verify.rkt app/cli.rkt app/mcp.rkt
+      - name: Entry, acceptance and release scripts compile
+        run: raco make main.rkt verify.rkt app/cli.rkt app/mcp.rkt scripts/check-release-signing-key.rkt scripts/make-update-manifest.rkt scripts/export-update-public-key.rkt
 
   design-sync:
     # public/shared.css is a verbatim copy of the token truth source

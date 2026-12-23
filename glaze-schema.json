@@ -13,6 +13,18 @@
     },
     {
       "method": "POST",
+      "path": "/api/app/update-check"
+    },
+    {
+      "method": "POST",
+      "path": "/api/app/update-download"
+    },
+    {
+      "method": "POST",
+      "path": "/api/app/update-state"
+    },
+    {
+      "method": "POST",
       "path": "/api/i18n/strings"
     },
     {
@@ -147,6 +159,57 @@
       {
         "errors": [],
         "name": "appMeta",
+        "parameters": [
+          {
+            "name": "lang",
+            "type": {
+              "kind": "scalar",
+              "name": "String"
+            }
+          }
+        ],
+        "result": {
+          "kind": "scalar",
+          "name": "Value"
+        }
+      },
+      {
+        "errors": [],
+        "name": "appUpdateCheck",
+        "parameters": [
+          {
+            "name": "lang",
+            "type": {
+              "kind": "scalar",
+              "name": "String"
+            }
+          }
+        ],
+        "result": {
+          "kind": "scalar",
+          "name": "Value"
+        }
+      },
+      {
+        "errors": [],
+        "name": "appUpdateDownload",
+        "parameters": [
+          {
+            "name": "lang",
+            "type": {
+              "kind": "scalar",
+              "name": "String"
+            }
+          }
+        ],
+        "result": {
+          "kind": "scalar",
+          "name": "Value"
+        }
+      },
+      {
+        "errors": [],
+        "name": "appUpdateState",
         "parameters": [
           {
             "name": "lang",

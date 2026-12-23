@@ -10,6 +10,21 @@
    ;; ---- 应用 ----
    'app-name "Vernier"
    'tagline "XCP 标定工作台：读得到、改得动、验得清"
+   ;; ---- 在线更新（api/app/update-* 各状态的文案）----
+   'update-idle "打开“关于”面板时会检查更新。"
+   'update-checking "正在检查更新…"
+   'update-available "有新版本 Vernier ~a，下载后即可安装。"
+   'update-up-to-date "已是最新版本。"
+   'update-downloading "正在下载 Vernier ~a…"
+   'update-downloaded "Vernier ~a 已下载。运行安装包即可升级，标定文件不受影响。"
+   'update-cancelled "更新下载已取消。"
+   'update-error "暂时无法验证更新。请检查网络后稍后再试；没有安装任何东西。"
+   'action-about "关于 Vernier…"
+   'label-version "版本 ~a"
+   'action-check-updates "检查更新"
+   'action-download-update "下载更新"
+   'action-close "关闭"
+   'label-installer "安装包：~a"
 
    ;; ---- 描述文件 ----
    'section-description "ECU 描述"

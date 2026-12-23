@@ -1,0 +1,492 @@
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+# One release pipeline per tag at a time; never cancel a publishing run.
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+  # Build provenance attestations for the published payloads.
+  id-token: write
+  attestations: write
+
+env:
+  # Family pin, identical to ci.yml: the updater needs glaze/managed-update
+  # and the Waybill-backed HTTPS transfer.
+  GLAZE_PIN: 37a150db71407fbe9835142b34ae7930b5a9dda9
+
+jobs:
+  validate:
+    name: Validate release tag and signing key
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check tag matches VERSION, engine app-version, and CHANGELOG
+        run: |
+          if [[ "$GITHUB_REF" != refs/tags/v* ]]; then
+            echo "manual dispatch: skipping tag validation, building from VERSION"
+            exit 0
+          fi
+          bash scripts/check-release-version.sh "$GITHUB_REF_NAME"
+
+      # Fail-closed: the signed update feed is part of the release
+      # contract, and the key must pair with the public key embedded in the
+      # updater, so a missing or rotated-away secret stops the release
+      # before the expensive builds run, not after.
+      - uses: Bogdanp/setup-racket@v1.15
+        with:
+          version: stable
+          distribution: full
+      - name: Install glaze and crypto
+        run: raco pkg install --auto --no-docs --skip-installed "git+https://github.com/turlamai/glaze.git#${GLAZE_PIN}" crypto
+      - name: Require an Ed25519 update signing key that pairs with the embedded public key
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          UPDATE_ED25519_PRIVATE_KEY_B64: ${{ secrets.UPDATE_ED25519_PRIVATE_KEY_B64 }}
+        run: racket scripts/check-release-signing-key.rkt
+
+  macos:
+    name: macOS package (arm64)
+    needs: validate
+    runs-on: macos-latest
+    env:
+      # Signing is on when the Apple credentials are in the repo. Without
+      # them an unsigned (ad-hoc) build needs the explicit approval
+      # variable, so a missing secret can never ship a Gatekeeper-
+      # warninging DMG by accident.
+      MACOS_SIGNING_CONFIGURED: ${{ secrets.DEVELOPER_ID_P12_B64 != '' && secrets.ASC_KEY_P8_B64 != '' }}
+      UNSIGNED_APPROVED: ${{ vars.VERNIER_UNSIGNED_RELEASE_APPROVED }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Resolve version
+        run: |
+          if [[ "$GITHUB_REF" != refs/tags/v* ]]; then
+            VERSION="$(cat VERSION)"
+          else
+            VERSION="${GITHUB_REF_NAME#v}"
+          fi
+          echo "VERSION=$VERSION" >> "$GITHUB_ENV"
+
+      - uses: Bogdanp/setup-racket@v1.15
+        with:
+          architecture: arm64
+          version: stable
+          distribution: full
+
+      - name: Install glaze and crypto
+        run: raco pkg install --auto --no-docs --skip-installed "git+https://github.com/turlamai/glaze.git#${GLAZE_PIN}" crypto
+
+      - name: Install keel and mcp-stdio
+        run: |
+          raco pkg install --auto --no-docs --skip-installed git+https://github.com/turlamai/keel.git
+          raco pkg install --auto --no-docs --skip-installed git+https://github.com/turlamai/mcp-stdio.git
+
+      - name: Provision Developer ID certificate
+        if: env.MACOS_SIGNING_CONFIGURED == 'true'
+        env:
+          DEVELOPER_ID_P12_B64: ${{ secrets.DEVELOPER_ID_P12_B64 }}
+          DEVELOPER_ID_P12_PASSWORD: ${{ secrets.DEVELOPER_ID_P12_PASSWORD }}
+        run: |
+          set -euo pipefail
+          P12="$RUNNER_TEMP/developer-id.p12"
+          KEYCHAIN="$RUNNER_TEMP/build.keychain-db"
+          KEYCHAIN_PASSWORD="$(openssl rand -hex 24)"
+          printf '%s' "$DEVELOPER_ID_P12_B64" | base64 --decode > "$P12"
+          security create-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN"
+          security set-keychain-settings -lut 21600 "$KEYCHAIN"
+          security unlock-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN"
+          security import "$P12" -k "$KEYCHAIN" -P "$DEVELOPER_ID_P12_PASSWORD" -T /usr/bin/codesign
+          security set-key-partition-list -S apple-tool:,apple: -s -k "$KEYCHAIN_PASSWORD" "$KEYCHAIN" > /dev/null
+          security list-keychains -s "$KEYCHAIN" $(security list-keychains | tr -d '"')
+          rm -f "$P12"
+          IDENTITY_NAME="$(security find-identity -v -p codesigning "$KEYCHAIN" | grep 'Developer ID Application' | head -1 | sed -E 's/^[^"]*"(.*)"$/\1/')"
+          test -n "$IDENTITY_NAME"
+          echo "MACOS_SIGN_IDENTITY=$IDENTITY_NAME" >> "$GITHUB_ENV"
+
+      - name: Store notarytool keychain profile
+        if: env.MACOS_SIGNING_CONFIGURED == 'true'
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          ASC_KEY_P8_B64: ${{ secrets.ASC_KEY_P8_B64 }}
+        run: |
+          set -euo pipefail
+          P8="$RUNNER_TEMP/asc-api-key.p8"
+          printf '%s' "$ASC_KEY_P8_B64" | base64 --decode > "$P8"
+          xcrun notarytool store-credentials ASC_NOTARY \
+            --key-id "$ASC_KEY_ID" --issuer "$ASC_ISSUER_ID" --key "$P8"
+          rm -f "$P8"
+
+      - name: App icon (icns from icon-512.png)
+        run: |
+          ICONSET=dist/icon.iconset
+          mkdir -p dist "$ICONSET"
+          for spec in 16 32 128 256 512; do
+            sips -z $spec $spec assets/icon-512.png --out "$ICONSET/icon_${spec}x${spec}.png" >/dev/null
+            dbl=$((spec * 2))
+            sips -z $dbl $dbl assets/icon-512.png --out "$ICONSET/icon_${spec}x${spec}@2x.png" >/dev/null
+          done
+          iconutil -c icns "$ICONSET" -o dist/Vernier.icns
+          rm -rf "$ICONSET"
+
+      - name: Package app bundle
+        run: |
+          set -euo pipefail
+          if [ "$MACOS_SIGNING_CONFIGURED" = true ]; then
+            identity="$MACOS_SIGN_IDENTITY"
+          elif [ "$UNSIGNED_APPROVED" = true ]; then
+            identity="-"
+          else
+            echo "::error::no Developer ID certificate in the repo secrets and VERNIER_UNSIGNED_RELEASE_APPROVED is not true"
+            exit 1
+          fi
+          raco glaze build \
+            --entry main.rkt \
+            --name Vernier \
+            --version "$VERSION" \
+            --publisher 'Turing Lambda' \
+            --identifier com.turlamai.vernier \
+            --icon dist/Vernier.icns \
+            --sign "$identity" \
+            --out dist
+          test -f dist/Vernier.app
+          # glaze copies the .icns into the bundle and points
+          # CFBundleIconFile at it; a missing icon is a release defect.
+          test -f dist/Vernier.app/Contents/Resources/Vernier.icns
+          /usr/libexec/PlistBuddy -c "Print :CFBundleIconFile" dist/Vernier.app/Contents/Info.plist | grep -qx 'Vernier.icns'
+          codesign --verify --deep --strict dist/Vernier.app
+
+      - name: Notarize + staple the .app
+        if: env.MACOS_SIGNING_CONFIGURED == 'true'
+        run: |
+          set -euo pipefail
+          SUBMISSION="$RUNNER_TEMP/app-notary.zip"
+          rm -f "$SUBMISSION"
+          ditto -c -k --keepParent dist/Vernier.app "$SUBMISSION"
+          xcrun notarytool submit "$SUBMISSION" --keychain-profile ASC_NOTARY --wait
+          xcrun stapler staple dist/Vernier.app
+          rm -f "$SUBMISSION"
+
+      - name: Portable zip (.app at the archive root)
+        run: (cd dist && zip -qry "../vernier-$VERSION-macos-arm64.zip" Vernier.app)
+
+      - name: DMG (drag to Applications)
+        run: |
+          set -euo pipefail
+          dmg="vernier-$VERSION-macos-arm64.dmg"
+          staging="$(mktemp -d)/dmg-stage"
+          mkdir -p "$staging"
+          cp -R dist/Vernier.app "$staging/"
+          ln -s /Applications "$staging/Applications"
+          created=""
+          for attempt in 1 2 3; do
+            if hdiutil create -volname Vernier -srcfolder "$staging" -ov -format UDZO "$dmg"; then
+              created="yes"; break
+            fi
+            echo "hdiutil create attempt $attempt failed; retrying in 5s"
+            sleep 5
+          done
+          [ -n "$created" ] || { echo "::error::hdiutil create failed after 3 attempts"; exit 1; }
+
+      - name: Notarize + staple the DMG, verify production trust
+        if: env.MACOS_SIGNING_CONFIGURED == 'true'
+        run: |
+          set -euo pipefail
+          dmg="vernier-$VERSION-macos-arm64.dmg"
+          xcrun notarytool submit "$dmg" --keychain-profile ASC_NOTARY --wait
+          xcrun stapler staple "$dmg"
+          xcrun stapler validate dist/Vernier.app
+          xcrun stapler validate "$dmg"
+          codesign --verify --deep --strict dist/Vernier.app
+          codesign -dv dist/Vernier.app 2>&1 | grep -E 'Authority=Developer ID|TeamIdentifier'
+          spctl --assess --type execute dist/Vernier.app
+
+      - name: Verify the update zip preserves the code signature
+        run: |
+          set -euo pipefail
+          CHECK_DIR="$RUNNER_TEMP/zip-signature-check"
+          rm -rf "$CHECK_DIR"
+          mkdir -p "$CHECK_DIR"
+          ditto -x -k "vernier-$VERSION-macos-arm64.zip" "$CHECK_DIR"
+          codesign --verify --deep --strict "$CHECK_DIR/Vernier.app"
+
+      - name: Per-asset .sha256 sidecars
+        run: |
+          for f in vernier-$VERSION-macos-arm64.zip vernier-$VERSION-macos-arm64.dmg; do
+            shasum -a 256 "$f" > "$f.sha256"
+          done
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: macos-arm64
+          path: |
+            vernier-*-macos-arm64.zip
+            vernier-*-macos-arm64.dmg
+            vernier-*-macos-arm64.sha256
+          if-no-files-found: error
+
+  windows:
+    name: Windows package (x64)
+    needs: validate
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Resolve version
+        shell: bash
+        run: |
+          if [[ "$GITHUB_REF" != refs/tags/v* ]]; then
+            VERSION="$(cat VERSION)"
+          else
+            VERSION="${GITHUB_REF_NAME#v}"
+          fi
+          echo "VERSION=$VERSION" >> "$GITHUB_ENV"
+
+      - uses: Bogdanp/setup-racket@v1.15
+        with:
+          version: stable
+          distribution: full
+
+      - name: Install glaze and crypto
+        run: raco pkg install --auto --no-docs --skip-installed "git+https://github.com/turlamai/glaze.git#${GLAZE_PIN}" crypto
+
+      - name: Install keel and mcp-stdio
+        run: |
+          raco pkg install --auto --no-docs --skip-installed git+https://github.com/turlamai/keel.git
+          raco pkg install --auto --no-docs --skip-installed git+https://github.com/turlamai/mcp-stdio.git
+
+      # WiX pinned to v5.0.2 like the other family release pipelines:
+      # v7 gates builds behind the OSMF EULA acceptance (WIX7015). glaze
+      # falls back to NSIS, then zip, by tool availability.
+      - name: Install WiX (v5; the family MSI toolchain)
+        shell: bash
+        run: dotnet tool install --global wix --version 5.0.2
+
+      - name: App icon (ico from icon-512.png)
+        shell: pwsh
+        run: |
+          Add-Type -AssemblyName System.Drawing
+          New-Item -ItemType Directory -Force dist | Out-Null
+          $src = [System.Drawing.Image]::FromFile("$PWD/assets/icon-512.png")
+          $bmp = New-Object System.Drawing.Bitmap 256, 256
+          $g = [System.Drawing.Graphics]::FromImage($bmp)
+          $g.InterpolationMode = 'HighQualityBicubic'
+          $g.DrawImage($src, 0, 0, 256, 256)
+          $icon = [System.Drawing.Icon]::FromHandle($bmp.GetHicon())
+          $fs = [System.IO.File]::Create("$PWD/dist/Vernier.ico")
+          $icon.Save($fs)
+          $fs.Close()
+          $g.Dispose(); $bmp.Dispose(); $src.Dispose()
+
+      - name: Package (MSI installer + portable zip)
+        shell: bash
+        run: |
+          set -euo pipefail
+          # --installer runs glaze's native installer chain (WiX MSI,
+          # falling back to NSIS/zip by tool availability — the test -f
+          # gate below makes a silent degradation a hard failure).
+          raco glaze build \
+            --entry main.rkt \
+            --name Vernier \
+            --version "$VERSION" \
+            --publisher 'Turing Lambda' \
+            --identifier com.turlamai.vernier \
+            --icon dist/Vernier.ico \
+            --installer \
+            --out dist
+          test -f dist/Vernier.msi
+          mv dist/Vernier.msi "vernier-$VERSION-windows-x64.msi"
+
+      - name: Portable zip
+        shell: pwsh
+        run: Compress-Archive -Path dist/* -DestinationPath "vernier-$env:VERSION-windows-x64.zip"
+
+      - name: Per-asset .sha256 sidecars
+        shell: bash
+        run: |
+          sha256sum vernier-$VERSION-windows-x64.zip > vernier-$VERSION-windows-x64.zip.sha256
+          sha256sum vernier-$VERSION-windows-x64.msi > vernier-$VERSION-windows-x64.msi.sha256
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-x64
+          path: |
+            vernier-*-windows-x64.zip
+            vernier-*-windows-x64.msi
+            vernier-*-windows-x64.sha256
+          if-no-files-found: error
+
+  linux:
+    name: Linux package (x64)
+    needs: validate
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Resolve version
+        run: |
+          if [[ "$GITHUB_REF" != refs/tags/v* ]]; then
+            VERSION="$(cat VERSION)"
+          else
+            VERSION="${GITHUB_REF_NAME#v}"
+          fi
+          echo "VERSION=$VERSION" >> "$GITHUB_ENV"
+
+      - uses: Bogdanp/setup-racket@v1.15
+        with:
+          architecture: x64
+          version: stable
+          distribution: full
+
+      - name: Install glaze and crypto
+        run: raco pkg install --auto --no-docs --skip-installed "git+https://github.com/turlamai/glaze.git#${GLAZE_PIN}" crypto
+
+      - name: Install keel and mcp-stdio
+        run: |
+          raco pkg install --auto --no-docs --skip-installed git+https://github.com/turlamai/keel.git
+          raco pkg install --auto --no-docs --skip-installed git+https://github.com/turlamai/mcp-stdio.git
+
+      # The portable runtime is the Linux installation shape the updater
+      # installs (tar.gz); no package-manager packages are claimed yet.
+      # The icon is passed so the Linux package chain consumes it once it
+      # is enabled (a tar.gz has no icon slot of its own).
+      - name: Package (portable runtime)
+        run: |
+          set -euo pipefail
+          raco glaze build \
+            --entry main.rkt \
+            --name Vernier \
+            --version "$VERSION" \
+            --icon assets/icon-512.png \
+            --out dist
+          (cd dist && tar czf "../vernier-$VERSION-linux-x64.tar.gz" \
+            $(ls | grep -v -E '\.(sha256|deb|rpm|AppImage)$' | grep -v '^AppDir$'))
+          test -s "vernier-$VERSION-linux-x64.tar.gz"
+
+      - name: Per-asset .sha256 sidecars
+        run: sha256sum vernier-$VERSION-linux-x64.tar.gz > vernier-$VERSION-linux-x64.tar.gz.sha256
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: linux-x64
+          path: |
+            vernier-*-linux-x64.tar.gz
+            vernier-*-linux-x64.tar.gz.sha256
+          if-no-files-found: error
+
+  publish:
+    name: Publish GitHub release
+    needs: [linux, macos, windows]
+    runs-on: ubuntu-latest
+    if: startsWith(github.ref, 'refs/tags/v')
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Resolve version
+        run: echo "VERSION=${GITHUB_REF_NAME#v}" >> "$GITHUB_ENV"
+
+      # Signing the update feed needs the same racket the app ships with
+      # (glaze/update schema structs + the crypto package's libcrypto FFI).
+      - uses: Bogdanp/setup-racket@v1.15
+        with:
+          version: stable
+          distribution: full
+
+      - name: Install glaze and crypto
+        run: raco pkg install --auto --no-docs --skip-installed "git+https://github.com/turlamai/glaze.git#${GLAZE_PIN}" crypto
+
+      - name: Download all artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+          merge-multiple: true
+
+      # Canonical public asset set, verified before anything is uploaded.
+      # Per-asset .sha256 sidecars stay CI artifacts — the unified
+      # SHA256SUMS is the published checksum inventory (family convention).
+      - name: Verify payload set and build SHA256SUMS
+        run: |
+          set -euo pipefail
+          VERSION="${GITHUB_REF_NAME#v}"
+          # public/ is the app's frontend — stage payloads in release-assets/.
+          mkdir -p release-assets
+          for suffix in macos-arm64.dmg macos-arm64.zip windows-x64.msi windows-x64.zip linux-x64.tar.gz; do
+            name="vernier-$VERSION-$suffix"
+            test -s "artifacts/$name" || { echo "::error::Missing or empty $name"; exit 1; }
+            cp "artifacts/$name" release-assets/
+          done
+          expected=5
+          found="$(find release-assets -maxdepth 1 -type f | wc -l)"
+          test "$found" -eq "$expected" || { echo "::error::release-assets/ holds $found files, expected $expected"; exit 1; }
+          (cd release-assets && sha256sum vernier-* | LC_ALL=C sort -k2 > SHA256SUMS && sha256sum --check SHA256SUMS)
+
+      # The signed update feed is a release asset (the app reads
+      # releases/latest/download/update-manifest.json) whose signature the
+      # embedded public key verifies. Fail-closed: no secret, no release.
+      - name: Sign and verify trusted update feed (update-manifest.json)
+        env:
+          UPDATE_ED25519_PRIVATE_KEY_B64: ${{ secrets.UPDATE_ED25519_PRIVATE_KEY_B64 }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$GITHUB_REF_NAME" == v* ]] || { echo "::error::release publishing requires a version tag"; exit 1; }
+          [[ -n "${UPDATE_ED25519_PRIVATE_KEY_B64:-}" ]] || {
+            echo "::error::UPDATE_ED25519_PRIVATE_KEY_B64 missing; refusing unsigned release"
+            exit 1
+          }
+          umask 077
+          KEY_DER="$RUNNER_TEMP/update-signing-key.der"
+          trap 'rm -f "$KEY_DER"' EXIT
+          printf '%s' "$UPDATE_ED25519_PRIVATE_KEY_B64" | base64 -d > "$KEY_DER"
+          # Sign against the staged payloads, then gate the result offline
+          # (signature, size, SHA-256, every installation shape present,
+          # URLs pinned to this tag) before anything is published.
+          bash scripts/make-update-manifest.sh "$GITHUB_REF_NAME" artifacts "$KEY_DER"
+          bash scripts/verify-update-feed.sh "$GITHUB_REF_NAME" artifacts
+          cp artifacts/update-manifest.json release-assets/
+          test "$(find release-assets -maxdepth 1 -type f | wc -l)" -eq 7
+
+      - name: Extract changelog section
+        run: |
+          # index() = fixed-string match; ver contains regex metachars ([)
+          awk -v ver="## [$VERSION]" '
+            index($0, ver) { seen=1; next }
+            seen && /^## \[/ { exit }
+            seen { print }' \
+            CHANGELOG.md > RELEASE-NOTES.md
+          test -s RELEASE-NOTES.md || { echo "::error::empty release notes"; exit 1; }
+
+      - name: Create release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # Every release publishes as stable — no --prerelease (GitHub's
+          # "latest" release semantics only count non-prerelease tags, and
+          # the update feed reads "latest"). Assets are listed explicitly
+          # — never a directory dump — so the published set is exactly the
+          # verified release-assets/ payload.
+          gh release create "v$VERSION" \
+            release-assets/vernier-"$VERSION"-macos-arm64.dmg \
+            release-assets/vernier-"$VERSION"-macos-arm64.zip \
+            release-assets/vernier-"$VERSION"-windows-x64.msi \
+            release-assets/vernier-"$VERSION"-windows-x64.zip \
+            release-assets/vernier-"$VERSION"-linux-x64.tar.gz \
+            release-assets/SHA256SUMS \
+            release-assets/update-manifest.json \
+            --title "Vernier v$VERSION" \
+            --notes-file RELEASE-NOTES.md
+
+      # Build provenance for the five versioned payloads (the checksum
+      # inventory and the signed feed describe the payloads; the payloads
+      # are what gets attested).
+      - name: Attest build provenance (5 versioned payloads)
+        uses: actions/attest-build-provenance@v4
+        with:
+          subject-path: release-assets/vernier-*

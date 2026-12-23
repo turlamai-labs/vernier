@@ -11,6 +11,21 @@
    ;; ---- app ----
    'app-name "Vernier"
    'tagline "XCP calibration workbench: read it, change it, prove it"
+   ;; ---- online update (phrases for api/app/update-* states) ----
+   'update-idle "Updates are checked when you open the About panel."
+   'update-checking "Checking for updates…"
+   'update-available "Vernier ~a is available. Download it to install."
+   'update-up-to-date "You are on the latest version."
+   'update-downloading "Downloading Vernier ~a…"
+   'update-downloaded "Vernier ~a is downloaded. Run the installer to upgrade; your calibration files are untouched."
+   'update-cancelled "The update download was cancelled."
+   'update-error "Updates cannot be verified right now. Check your connection and try again later; nothing was installed."
+   'action-about "About Vernier…"
+   'label-version "Version ~a"
+   'action-check-updates "Check for updates"
+   'action-download-update "Download update"
+   'action-close "Close"
+   'label-installer "Installer: ~a"
 
    ;; ---- description ----
    'section-description "ECU description"

@@ -36,10 +36,14 @@ No release assets are published yet. Build and run from source (Racket, then gla
 git clone https://github.com/turlamai/vernier.git
 cd vernier
 raco pkg install --auto --no-docs --skip-installed \
-  git+https://github.com/turlamai/glaze.git#e2731a3a1440c9cf705f2c0e77b945a3dec05e79
+  git+https://github.com/turlamai/glaze.git#37a150db71407fbe9835142b34ae7930b5a9dda9
 raco make main.rkt
 racket main.rkt
 ```
+
+### Updates
+
+Releases publish a signed update feed (`update-manifest.json`, an asset of the latest GitHub release). The workbench checks it over HTTPS, verifies the Ed25519 signature against the public key embedded in the application, selects the artifact for the installed package format (MSI on Windows, DMG on macOS, `tar.gz` on Linux) and downloads it through Waybill with the signed size and SHA-256 checked. Nothing is installed without the user's confirmation. The entry point is **About Vernier…** in the title bar: it shows the version, checks when opened, offers the download and names the staged installer to run. macOS builds are Developer ID signed and notarized, so Gatekeeper accepts them on first launch. The signing private key lives only in the release pipeline's secret; a release without a usable key is refused before anything is built.
 
 The window boots with a synthetic demo ECU (`examples/demo.a2l`) so the first run has a story to tell: tick measurements to stream them, open a characteristic to edit it, change the gain and watch the computed torque follow.
 

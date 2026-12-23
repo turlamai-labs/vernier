@@ -6,6 +6,34 @@ semver.
 
 ## [Unreleased]
 
+### Added
+
+- **Signed update infrastructure** (family "infrastructure first" kit): the
+  update engine (`shared/engine/updater.rkt`, glaze/managed-update with
+  Waybill HTTPS transport) checks the signed `update-manifest.json` of the
+  latest release, verifies the Ed25519 signature against the embedded
+  public key, selects the artifact for the installed package format (MSI /
+  DMG / tar.gz) and stages it under the data directory; three non-blocking
+  routes (`api/app/update-check`, `update-download`, `update-state`) expose
+  it. The release
+  pipeline (`release.yml`) builds the macOS DMG, Windows MSI and Linux
+  tar.gz, refuses to release without the signing key, signs the feed and
+  verifies every staged asset offline before publishing. glaze pin moves to
+  the main commit that carries `glaze/managed-update` and Waybill.
+- **About dialog with the update entry**: "About Vernier…" in the title
+  bar shows the version and the engine's update sentence, starts a check
+  when opened, offers "Check for updates" and, when a version is
+  available, "Download update"; a staged installer is named by path for
+  the user to run. Nothing downloads without the button.
+- **App icon** (`assets/icon-512.png`, a caliper in the app's accent,
+  muted and success colours), consumed by the macOS (.icns), Windows
+  (.ico) and Linux (.png) package legs.
+- **macOS Developer ID signing and notarization**: the release pipeline
+  imports the Developer ID certificate from the repository secrets, signs
+  the bundle, notarizes and staples both the `.app` and the DMG, and
+  verifies the result with `spctl`. Without the credentials the build
+  stops unless `VERNIER_UNSIGNED_RELEASE_APPROVED` is set explicitly.
+
 ### Changed
 
 - **Agent entry points sit on one Keel operation table** (#6):
