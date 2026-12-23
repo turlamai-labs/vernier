@@ -6,6 +6,21 @@ semver.
 
 ## [Unreleased]
 
+### Added
+
+- **Signed update infrastructure** (family "infrastructure first" kit): the
+  update engine (`shared/engine/updater.rkt`, glaze/managed-update with
+  Waybill HTTPS transport) checks the signed `update-manifest.json` of the
+  latest release, verifies the Ed25519 signature against the embedded
+  public key, selects the artifact for the installed package format (MSI /
+  DMG / tar.gz) and stages it under the data directory; three non-blocking
+  routes (`api/app/update-check`, `update-download`, `update-state`) expose
+  it (the workbench entry point lands with the next UI slice). The release
+  pipeline (`release.yml`) builds the macOS DMG, Windows MSI and Linux
+  tar.gz, refuses to release without the signing key, signs the feed and
+  verifies every staged asset offline before publishing. glaze pin moves to
+  the main commit that carries `glaze/managed-update` and Waybill.
+
 ### Changed
 
 - **Agent entry points sit on one Keel operation table** (#6):

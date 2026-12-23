@@ -26,6 +26,7 @@
          "../i18n/en.rkt"
          (prefix-in zh: "../i18n/zh.rkt")
          "session.rkt"
+         (only-in "updater.rkt" update-check! update-download! update-state)
          "xcp.rkt")
 
 (provide api
@@ -79,6 +80,32 @@
 
 (define (norm-lang lang)
   (if (equal? lang "zh") "zh" "en"))
+
+;; Localized sentence for an update state snapshot (see the update routes).
+;; Phase → i18n key; the available/downloaded phrases carry the version
+;; and the staged installer path.
+(define (update-phrase lang st)
+  (define key
+    (case (hash-ref st 'phase "idle")
+      [("available") 'update-available]
+      [("up-to-date") 'update-up-to-date]
+      [("checking") 'update-checking]
+      [("downloading") 'update-downloading]
+      [("downloaded") 'update-downloaded]
+      [("cancelled") 'update-cancelled]
+      [("error") 'update-error]
+      [else 'update-idle]))
+  (define text (s lang key))
+  (define version (hash-ref st 'availableVersion #f))
+  (define path (hash-ref st 'downloadedPath #f))
+  (cond
+    [(and (eq? key 'update-available) (string? version))
+     (format text version)]
+    [(and (eq? key 'update-downloaded) (string? version))
+     (format text version)]
+    [(and (eq? key 'update-downloading) (string? version))
+     (format text version)]
+    [else text]))
 
 ;; ---- engine errors ------------------------------------------------------------
 
@@ -216,6 +243,30 @@
   [(POST "api/app/meta" #:returns GValue)
    (app-meta [lang GString "en"])
    (hasheq 'ok #t 'name (s (norm-lang lang) 'app-name) 'version app-version)]
+
+  ;; ---- online update (engine routes; the UI entry follows the design
+  ;; ---- prototype) --------------------------------------------------------
+  ;; All three are non-blocking: check/download only reserve the operation
+  ;; on the engine worker (the controller's worker inherits the process-
+  ;; lifetime custodian, never a request connection's) and return the state
+  ;; snapshot; the UI polls update-state. The snapshot's `phase` is idle |
+  ;; checking | available | up-to-date | downloading | downloaded |
+  ;; cancelled | error; `error` is a reason string or false. `phrase` is the
+  ;; localized sentence for the current phase.
+  [(POST "api/app/update-check" #:returns GValue)
+   (app-update-check [lang GString "en"])
+   (let ([st (engine (lambda () (update-check! app-version)))])
+     (hasheq 'ok #t 'state st 'phrase (update-phrase (norm-lang lang) st)))]
+
+  [(POST "api/app/update-download" #:returns GValue)
+   (app-update-download [lang GString "en"])
+   (let ([st (engine (lambda () (update-download! app-version)))])
+     (hasheq 'ok #t 'state st 'phrase (update-phrase (norm-lang lang) st)))]
+
+  [(POST "api/app/update-state" #:returns GValue)
+   (app-update-state [lang GString "en"])
+   (let ([st (engine (lambda () (update-state app-version)))])
+     (hasheq 'ok #t 'state st 'phrase (update-phrase (norm-lang lang) st)))]
 
   [(POST "api/i18n/strings" #:returns GValue)
    (i18n-strings [lang GString "en"])

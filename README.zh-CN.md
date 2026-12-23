@@ -36,10 +36,14 @@
 git clone https://github.com/turlamai/vernier.git
 cd vernier
 raco pkg install --auto --no-docs --skip-installed \
-  git+https://github.com/turlamai/glaze.git#e2731a3a1440c9cf705f2c0e77b945a3dec05e79
+  git+https://github.com/turlamai/glaze.git#37a150db71407fbe9835142b34ae7930b5a9dda9
 raco make main.rkt
 racket main.rkt
 ```
+
+### 更新
+
+每个版本都会随 GitHub Release 发布一份签名的更新清单（`update-manifest.json`，挂在 latest 版本的资产里）。工作台通过 HTTPS 拉取清单，用内置在程序里的公钥校验 Ed25519 签名，按本机的安装包格式（Windows 选 MSI、macOS 选 DMG、Linux 选 `tar.gz`）挑选对应的安装包，再经 Waybill 下载并核对签名里写明的尺寸与 SHA-256。没有用户确认不会安装任何东西。签名私钥只存在于发布流水线的 secret 中；密钥缺失或不配对时，发布在构建之前就会被拒绝。
 
 窗口启动时自带一个合成演示 ECU（`examples/demo.a2l`），首启就有内容可看：勾选测量量开始采集，打开标定量进行编辑，改一下增益，看计算出的扭矩随之变化。
 

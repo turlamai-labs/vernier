@@ -33,6 +33,7 @@ before merging an API change.
 
 - `raco test tests/engine.rkt` — 引擎单元测试（A2L 解析、转换、XCP 编解码、虚拟 ECU、会话）。
 - `raco test tests/operations-test.rkt` — agent 入口契约：操作表、CLI 退出码与 JSON、真实 MCP 握手（成功、失败码、失败证据有界）。
+- `raco test shared/engine/updater-test.rkt` — 更新引擎：离线信任链（签名清单验签、key-id 绑定、按安装包格式与 app 组件选包）、feed URL 契约、灰度分桶白名单、HTTPS-only 与失败落 error 状态。
 - `raco glaze schema check --json` — API 变更零破坏。
 - `raco make main.rkt verify.rkt app/cli.rkt app/mcp.rkt` — 入口与验收脚本可编译。
 - 前端文案 `shared/i18n/{en,zh}.rkt` 键位对齐（中英同源），`verify.rkt` 校验两表键集合相等。
@@ -42,7 +43,7 @@ before merging an API change.
 
 ```bash
 raco pkg install --auto --no-docs --skip-installed \
-  git+https://github.com/turlamai/glaze.git#e2731a3a1440c9cf705f2c0e77b945a3dec05e79
+  git+https://github.com/turlamai/glaze.git#37a150db71407fbe9835142b34ae7930b5a9dda9
 raco pkg install --auto --no-docs --skip-installed \
   git+https://github.com/turlamai/keel.git git+https://github.com/turlamai/mcp-stdio.git
 raco make main.rkt
@@ -56,8 +57,10 @@ bash scripts/check-release-version.sh
 ## Release and update discipline
 
 - 版本同值：仓库根 `VERSION` + `shared/engine/main.rkt` 的 `app-version` + `CHANGELOG.md` 顶部段；`bash scripts/check-release-version.sh`（tag 传参时校验 tag）进 CI 常跑。发布 = 同值 + annotated tag `v*`，轻量 tag 被 validate 拒绝。
-- 更新 feed 是 Ed25519 签名的 `update-manifest.json`（release 资产，`releases/latest/download/`），公钥嵌在 `shared/engine/updater.rkt`、私钥只在 CI secret——缺签名密钥 release.yml 拒绝发版（fail-closed）；永不发未签名 feed。updater 与 release.yml 随首个发布切片落地（见 `docs/PRODUCT.md` 发版门禁清单）。
-- 发版前置门禁（首个 tag 前逐项销）：应用图标 `assets/icon-512.png`、`release.yml` 与 updater、声明平台实装冒烟。骨架期不 tag。
+- 更新 feed 是 Ed25519 签名的 `update-manifest.json`（release 资产，`releases/latest/download/`），公钥嵌在 `shared/engine/updater.rkt`、私钥只在 CI secret `UPDATE_ED25519_PRIVATE_KEY_B64`——缺签名密钥或密钥与内嵌公钥不配对时 release.yml 的 validate 阶段拒绝发版（fail-closed）；永不发未签名 feed。
+- 更新引擎：`shared/engine/updater.rkt`（glaze/managed-update + Waybill HTTPS 传输，按安装包格式 msi/dmg/tar.gz 精确选包，分桶灰度），路由 `api/app/update-check` / `update-download` / `update-state` 非阻塞，UI 轮询状态；测试 `shared/engine/updater-test.rkt` 进 CI。
+- 发版脚本：`scripts/make-update-manifest.sh <tag> <dist>` 签清单，`scripts/verify-update-feed.sh <tag> <dist>` 发布前离线校验（签名、尺寸、SHA-256、三种安装形态齐全、URL 钉在 tag 上）；`scripts/check-release-signing-key.rkt` 校验密钥配对；`scripts/update-keys.sh` 生成密钥对（轮换需先发一版信任新公钥的构建）。
+- 发版前置门禁（首个 tag 前逐项销）：应用图标 `assets/icon-512.png`、声明平台实装冒烟。骨架期不 tag。
 
 ## Domain rules
 

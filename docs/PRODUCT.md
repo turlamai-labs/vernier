@@ -92,5 +92,7 @@ agent 高效使用的前提是工具行为可预期：同一输入永远同一�
 ## 发版门禁清单（首个 tag 前逐项销）
 
 - [ ] `assets/icon-512.png`（macos/windows/linux 三腿都消费）
-- [ ] `release.yml` + `shared/engine/updater.rkt`（Ed25519 签名更新 feed）
+- [x] `release.yml` + `shared/engine/updater.rkt`（Ed25519 签名更新 feed；glaze/managed-update + Waybill 传输，按安装包格式选包，发布前离线校验）
 - [ ] 声明平台实装冒烟（安装、首启、核心旅程、升级/恢复）
+- [ ] 工作台里的更新入口（检查 / 下载 / 安装提示的界面；路由 `api/app/update-*` 已就绪）
+- [ ] macOS Developer ID 签名与公证（当前 DMG 为 ad-hoc 签名，首启会有 Gatekeeper 提示）
