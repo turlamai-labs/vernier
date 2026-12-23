@@ -28,6 +28,11 @@ semver.
 - **App icon** (`assets/icon-512.png`, a caliper in the app's accent,
   muted and success colours), consumed by the macOS (.icns), Windows
   (.ico) and Linux (.png) package legs.
+- **macOS Developer ID signing and notarization**: the release pipeline
+  imports the Developer ID certificate from the repository secrets, signs
+  the bundle, notarizes and staples both the `.app` and the DMG, and
+  verifies the result with `spctl`. Without the credentials the build
+  stops unless `VERNIER_UNSIGNED_RELEASE_APPROVED` is set explicitly.
 
 ### Changed
 

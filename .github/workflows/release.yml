@@ -55,6 +55,13 @@ jobs:
     name: macOS package (arm64)
     needs: validate
     runs-on: macos-latest
+    env:
+      # Signing is on when the Apple credentials are in the repo. Without
+      # them an unsigned (ad-hoc) build needs the explicit approval
+      # variable, so a missing secret can never ship a Gatekeeper-
+      # warninging DMG by accident.
+      MACOS_SIGNING_CONFIGURED: ${{ secrets.DEVELOPER_ID_P12_B64 != '' && secrets.ASC_KEY_P8_B64 != '' }}
+      UNSIGNED_APPROVED: ${{ vars.VERNIER_UNSIGNED_RELEASE_APPROVED }}
     steps:
       - uses: actions/checkout@v4
       - name: Resolve version
@@ -80,10 +87,42 @@ jobs:
           raco pkg install --auto --no-docs --skip-installed git+https://github.com/turlamai/keel.git
           raco pkg install --auto --no-docs --skip-installed git+https://github.com/turlamai/mcp-stdio.git
 
-      # No Developer ID certificate is configured for this product yet, so
-      # the bundle is ad-hoc signed ("-" identity). That keeps the app
-      # launchable locally but Gatekeeper still warns on first launch; the
-      # production-signing checklist in docs/PRODUCT.md stays open.
+      - name: Provision Developer ID certificate
+        if: env.MACOS_SIGNING_CONFIGURED == 'true'
+        env:
+          DEVELOPER_ID_P12_B64: ${{ secrets.DEVELOPER_ID_P12_B64 }}
+          DEVELOPER_ID_P12_PASSWORD: ${{ secrets.DEVELOPER_ID_P12_PASSWORD }}
+        run: |
+          set -euo pipefail
+          P12="$RUNNER_TEMP/developer-id.p12"
+          KEYCHAIN="$RUNNER_TEMP/build.keychain-db"
+          KEYCHAIN_PASSWORD="$(openssl rand -hex 24)"
+          printf '%s' "$DEVELOPER_ID_P12_B64" | base64 --decode > "$P12"
+          security create-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN"
+          security set-keychain-settings -lut 21600 "$KEYCHAIN"
+          security unlock-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN"
+          security import "$P12" -k "$KEYCHAIN" -P "$DEVELOPER_ID_P12_PASSWORD" -T /usr/bin/codesign
+          security set-key-partition-list -S apple-tool:,apple: -s -k "$KEYCHAIN_PASSWORD" "$KEYCHAIN" > /dev/null
+          security list-keychains -s "$KEYCHAIN" $(security list-keychains | tr -d '"')
+          rm -f "$P12"
+          IDENTITY_NAME="$(security find-identity -v -p codesigning "$KEYCHAIN" | grep 'Developer ID Application' | head -1 | sed -E 's/^[^"]*"(.*)"$/\1/')"
+          test -n "$IDENTITY_NAME"
+          echo "MACOS_SIGN_IDENTITY=$IDENTITY_NAME" >> "$GITHUB_ENV"
+
+      - name: Store notarytool keychain profile
+        if: env.MACOS_SIGNING_CONFIGURED == 'true'
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          ASC_KEY_P8_B64: ${{ secrets.ASC_KEY_P8_B64 }}
+        run: |
+          set -euo pipefail
+          P8="$RUNNER_TEMP/asc-api-key.p8"
+          printf '%s' "$ASC_KEY_P8_B64" | base64 --decode > "$P8"
+          xcrun notarytool store-credentials ASC_NOTARY \
+            --key-id "$ASC_KEY_ID" --issuer "$ASC_ISSUER_ID" --key "$P8"
+          rm -f "$P8"
+
       - name: App icon (icns from icon-512.png)
         run: |
           ICONSET=dist/icon.iconset
@@ -96,9 +135,17 @@ jobs:
           iconutil -c icns "$ICONSET" -o dist/Vernier.icns
           rm -rf "$ICONSET"
 
-      - name: Package app bundle and DMG
+      - name: Package app bundle
         run: |
           set -euo pipefail
+          if [ "$MACOS_SIGNING_CONFIGURED" = true ]; then
+            identity="$MACOS_SIGN_IDENTITY"
+          elif [ "$UNSIGNED_APPROVED" = true ]; then
+            identity="-"
+          else
+            echo "::error::no Developer ID certificate in the repo secrets and VERNIER_UNSIGNED_RELEASE_APPROVED is not true"
+            exit 1
+          fi
           raco glaze build \
             --entry main.rkt \
             --name Vernier \
@@ -106,19 +153,68 @@ jobs:
             --publisher 'Turing Lambda' \
             --identifier com.turlamai.vernier \
             --icon dist/Vernier.icns \
-            --sign - \
-            --installer \
+            --sign "$identity" \
             --out dist
           test -f dist/Vernier.app
-          test -f dist/Vernier.dmg
           # glaze copies the .icns into the bundle and points
           # CFBundleIconFile at it; a missing icon is a release defect.
           test -f dist/Vernier.app/Contents/Resources/Vernier.icns
           /usr/libexec/PlistBuddy -c "Print :CFBundleIconFile" dist/Vernier.app/Contents/Info.plist | grep -qx 'Vernier.icns'
-          mv dist/Vernier.dmg "vernier-$VERSION-macos-arm64.dmg"
+          codesign --verify --deep --strict dist/Vernier.app
+
+      - name: Notarize + staple the .app
+        if: env.MACOS_SIGNING_CONFIGURED == 'true'
+        run: |
+          set -euo pipefail
+          SUBMISSION="$RUNNER_TEMP/app-notary.zip"
+          rm -f "$SUBMISSION"
+          ditto -c -k --keepParent dist/Vernier.app "$SUBMISSION"
+          xcrun notarytool submit "$SUBMISSION" --keychain-profile ASC_NOTARY --wait
+          xcrun stapler staple dist/Vernier.app
+          rm -f "$SUBMISSION"
 
       - name: Portable zip (.app at the archive root)
         run: (cd dist && zip -qry "../vernier-$VERSION-macos-arm64.zip" Vernier.app)
+
+      - name: DMG (drag to Applications)
+        run: |
+          set -euo pipefail
+          dmg="vernier-$VERSION-macos-arm64.dmg"
+          staging="$(mktemp -d)/dmg-stage"
+          mkdir -p "$staging"
+          cp -R dist/Vernier.app "$staging/"
+          ln -s /Applications "$staging/Applications"
+          created=""
+          for attempt in 1 2 3; do
+            if hdiutil create -volname Vernier -srcfolder "$staging" -ov -format UDZO "$dmg"; then
+              created="yes"; break
+            fi
+            echo "hdiutil create attempt $attempt failed; retrying in 5s"
+            sleep 5
+          done
+          [ -n "$created" ] || { echo "::error::hdiutil create failed after 3 attempts"; exit 1; }
+
+      - name: Notarize + staple the DMG, verify production trust
+        if: env.MACOS_SIGNING_CONFIGURED == 'true'
+        run: |
+          set -euo pipefail
+          dmg="vernier-$VERSION-macos-arm64.dmg"
+          xcrun notarytool submit "$dmg" --keychain-profile ASC_NOTARY --wait
+          xcrun stapler staple "$dmg"
+          xcrun stapler validate dist/Vernier.app
+          xcrun stapler validate "$dmg"
+          codesign --verify --deep --strict dist/Vernier.app
+          codesign -dv dist/Vernier.app 2>&1 | grep -E 'Authority=Developer ID|TeamIdentifier'
+          spctl --assess --type execute dist/Vernier.app
+
+      - name: Verify the update zip preserves the code signature
+        run: |
+          set -euo pipefail
+          CHECK_DIR="$RUNNER_TEMP/zip-signature-check"
+          rm -rf "$CHECK_DIR"
+          mkdir -p "$CHECK_DIR"
+          ditto -x -k "vernier-$VERSION-macos-arm64.zip" "$CHECK_DIR"
+          codesign --verify --deep --strict "$CHECK_DIR/Vernier.app"
 
       - name: Per-asset .sha256 sidecars
         run: |
