@@ -53,7 +53,7 @@ b64() { base64 -w0 < "$1" 2>/dev/null || base64 < "$1" | tr -d '\n'; }
 
 echo "Private key (PEM): $KEY_PATH — move it into the keys vault now:"
 echo "  <keys> set vernier UPDATE_ED25519_PRIVATE_KEY_B64 - <<<\"\$(base64 -w0 < private.der)\""
-echo "  gh secret set UPDATE_ED25519_PRIVATE_KEY_B64 -R turlamai/vernier < private.der.b64"
+echo "  gh secret set UPDATE_ED25519_PRIVATE_KEY_B64 -R turlamai-labs/vernier < private.der.b64"
 echo
 echo "Public key, SPKI DER base64 — paste into shared/engine/updater.rkt"
 echo "(define update-public-key-b64 \"...\"):"

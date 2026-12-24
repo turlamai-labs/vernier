@@ -43,9 +43,9 @@ before merging an API change.
 
 ```bash
 raco pkg install --auto --no-docs --skip-installed \
-  git+https://github.com/turlamai/glaze.git#37a150db71407fbe9835142b34ae7930b5a9dda9
+  git+https://github.com/turlamai-labs/glaze.git#37a150db71407fbe9835142b34ae7930b5a9dda9
 raco pkg install --auto --no-docs --skip-installed \
-  git+https://github.com/turlamai/keel.git git+https://github.com/turlamai/mcp-stdio.git
+  git+https://github.com/turlamai-labs/keel.git git+https://github.com/turlamai-labs/mcp-stdio.git
 raco make main.rkt
 raco test tests/engine.rkt tests/operations-test.rkt
 racket app/cli.rkt --help   # agent 入口：列出操作表
@@ -77,4 +77,4 @@ bash scripts/check-release-version.sh
 
 ## Documentation languages
 
-Public default documentation is English; maintain complete Chinese user paths in `*.zh-CN.md`, with reciprocal links. Update both languages when installation, recovery or supported platforms change. API/protocol identifiers and commands remain unchanged; do not maintain a second normative protocol or implementation. Follow the [family language policy](https://github.com/turlamai/turlamai.github.io/blob/main/docs/DOCUMENTATION-LANGUAGES.md). Existing internal notes are not a claim that every document is bilingual.
+Public default documentation is English; maintain complete Chinese user paths in `*.zh-CN.md`, with reciprocal links. Update both languages when installation, recovery or supported platforms change. API/protocol identifiers and commands remain unchanged; do not maintain a second normative protocol or implementation. Follow the [family language policy](https://github.com/turlamai-labs/turlamai.github.io/blob/main/docs/DOCUMENTATION-LANGUAGES.md). Existing internal notes are not a claim that every document is bilingual.

@@ -59,7 +59,7 @@
   (fail "tag " tag " does not match VERSION"))
 
 (define base-url
-  (format "https://github.com/turlamai/vernier/releases/download/~a" tag))
+  (format "https://github.com/turlamai-labs/vernier/releases/download/~a" tag))
 
 ;; Trust-root guard: the key signing this manifest must be the pair of the
 ;; key installed clients trust, or the release would ship a feed every

@@ -41,7 +41,7 @@
     (void (u:public-key-path))
     (check-equal? (file->bytes path) embedded-der))
   (check-equal? (u:manifest-url)
-                "https://github.com/turlamai/vernier/releases/latest/download/update-manifest.json")
+                "https://github.com/turlamai-labs/vernier/releases/latest/download/update-manifest.json")
   (check-not-false (memq (u:platform-symbol) '(macos windows linux)))
   (check-not-false (memq (u:architecture-symbol) '(arm64 x64)))
   (check-not-false (memq (u:installed-installer) '(dmg msi tar.gz))))
@@ -51,7 +51,7 @@
   (check-equal? (u:manifest-url) "https://feed.test/vernier/update-manifest.json")
   (putenv "VERNIER_UPDATE_MANIFEST" "")
   (check-equal? (u:manifest-url)
-                "https://github.com/turlamai/vernier/releases/latest/download/update-manifest.json"))
+                "https://github.com/turlamai-labs/vernier/releases/latest/download/update-manifest.json"))
 
 (test-case "data dir, download path and rollout bucket live under the data dir"
   (parameterize ([u:current-data-dir test-data-dir])
