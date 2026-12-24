@@ -4,7 +4,7 @@
 
 [English](README.md) · **简体中文**
 
-[![CI](https://github.com/turlamai/vernier/actions/workflows/ci.yml/badge.svg)](https://github.com/turlamai/vernier/actions/workflows/ci.yml) [![Racket](https://img.shields.io/badge/Racket-9F1D20?logo=racket&logoColor=white)](https://racket-lang.org/) [![License: AGPL-3.0](https://img.shields.io/badge/license-AGPL--3.0-blue)](LICENSE)
+[![CI](https://github.com/turlamai-labs/vernier/actions/workflows/ci.yml/badge.svg)](https://github.com/turlamai-labs/vernier/actions/workflows/ci.yml) [![Racket](https://img.shields.io/badge/Racket-9F1D20?logo=racket&logoColor=white)](https://racket-lang.org/) [![License: AGPL-3.0](https://img.shields.io/badge/license-AGPL--3.0-blue)](LICENSE)
 
 > **开发预览——首个闭环已可运行。** P0 引擎已落地并通过 CI：A2L 解析（测量量、标定量、轴、记录布局、计算方法）、ASAM XCP 命令编解码、主站客户端、带标定页与 DAQ 数据流的虚拟 ECU，以及跑在真实路由之上的工作台窗口（描述导航、实时测量表、标量 / 曲线 / Map 表编辑器、带烧写、恢复和校验和的页操作条）。首启验收在真实 WebView 中无点击运行（`verify.rkt`）。尚未发布安装包；真实 ECU 传输、CLI/MCP agent 面与发布管线随下面的分期落地。
 
@@ -33,10 +33,10 @@
 尚未发布安装包。从源码构建运行（先装 Racket，再装 glaze）：
 
 ```bash
-git clone https://github.com/turlamai/vernier.git
+git clone https://github.com/turlamai-labs/vernier.git
 cd vernier
 raco pkg install --auto --no-docs --skip-installed \
-  git+https://github.com/turlamai/glaze.git#37a150db71407fbe9835142b34ae7930b5a9dda9
+  git+https://github.com/turlamai-labs/glaze.git#37a150db71407fbe9835142b34ae7930b5a9dda9
 raco make main.rkt
 racket main.rkt
 ```

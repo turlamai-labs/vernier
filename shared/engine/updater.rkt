@@ -76,7 +76,7 @@
   "MCowBQYDK2VwAyEAyhqmNpYUlowltwajgS+JcoIaoGQ2UQyY4BDGvVqxWWA=")
 
 (define release-page-base
-  "https://github.com/turlamai/vernier/releases")
+  "https://github.com/turlamai-labs/vernier/releases")
 
 ;; The manifest lives at the moving "latest" location; artifact URLs inside
 ;; it are pinned to the concrete tag by the release pipeline.

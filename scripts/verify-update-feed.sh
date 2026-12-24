@@ -27,7 +27,7 @@ racket scripts/export-update-public-key.rkt "$PUB"
   echo "error: embedded public key is not a 44-byte Ed25519 SubjectPublicKeyInfo" >&2; exit 1; }
 
 KEY_ID="$(sed -n 's/^(define update-key-id "\([^"]*\)".*/\1/p' shared/engine/updater.rkt)"
-BASE_URL="https://github.com/turlamai/vernier/releases/download/$TAG"
+BASE_URL="https://github.com/turlamai-labs/vernier/releases/download/$TAG"
 native_dist="$(cd "$DIST" && native_pwd)"
 
 raco glaze verify-release-assets "$native_dist/update-manifest.json" "$native_dist" "$PUB" \

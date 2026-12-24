@@ -4,7 +4,7 @@
 
 **English** · [简体中文](README.zh-CN.md)
 
-[![CI](https://github.com/turlamai/vernier/actions/workflows/ci.yml/badge.svg)](https://github.com/turlamai/vernier/actions/workflows/ci.yml) [![Racket](https://img.shields.io/badge/Racket-9F1D20?logo=racket&logoColor=white)](https://racket-lang.org/) [![License: AGPL-3.0](https://img.shields.io/badge/license-AGPL--3.0-blue)](LICENSE)
+[![CI](https://github.com/turlamai-labs/vernier/actions/workflows/ci.yml/badge.svg)](https://github.com/turlamai-labs/vernier/actions/workflows/ci.yml) [![Racket](https://img.shields.io/badge/Racket-9F1D20?logo=racket&logoColor=white)](https://racket-lang.org/) [![License: AGPL-3.0](https://img.shields.io/badge/license-AGPL--3.0-blue)](LICENSE)
 
 > **Development preview — first loop runs.** The P0 engine is live and CI-verified: an A2L parser (measurements, characteristics, axes, record layouts, conversions), ASAM XCP command encoding/decoding, a master client, a virtual ECU with calibration pages and a DAQ stream, and a workbench window (navigator, live measurement table, scalar / curve / map editor, page strip with burn, restore and checksum) over the real routes. First-run acceptance runs against the real WebView (`verify.rkt`). No installers are published yet; real-ECU transports, the CLI/MCP agent faces and the release pipeline land with the phased slices below.
 
@@ -33,10 +33,10 @@ Declared platforms: Linux, macOS and Windows. All platforms share the virtual-EC
 No release assets are published yet. Build and run from source (Racket, then glaze):
 
 ```bash
-git clone https://github.com/turlamai/vernier.git
+git clone https://github.com/turlamai-labs/vernier.git
 cd vernier
 raco pkg install --auto --no-docs --skip-installed \
-  git+https://github.com/turlamai/glaze.git#37a150db71407fbe9835142b34ae7930b5a9dda9
+  git+https://github.com/turlamai-labs/glaze.git#37a150db71407fbe9835142b34ae7930b5a9dda9
 raco make main.rkt
 racket main.rkt
 ```

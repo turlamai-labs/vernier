@@ -44,7 +44,7 @@ jobs:
           version: stable
           distribution: full
       - name: Install glaze and crypto
-        run: raco pkg install --auto --no-docs --skip-installed "git+https://github.com/turlamai/glaze.git#${GLAZE_PIN}" crypto
+        run: raco pkg install --auto --no-docs --skip-installed "git+https://github.com/turlamai-labs/glaze.git#${GLAZE_PIN}" crypto
       - name: Require an Ed25519 update signing key that pairs with the embedded public key
         if: startsWith(github.ref, 'refs/tags/v')
         env:
@@ -80,12 +80,12 @@ jobs:
           distribution: full
 
       - name: Install glaze and crypto
-        run: raco pkg install --auto --no-docs --skip-installed "git+https://github.com/turlamai/glaze.git#${GLAZE_PIN}" crypto
+        run: raco pkg install --auto --no-docs --skip-installed "git+https://github.com/turlamai-labs/glaze.git#${GLAZE_PIN}" crypto
 
       - name: Install keel and mcp-stdio
         run: |
-          raco pkg install --auto --no-docs --skip-installed git+https://github.com/turlamai/keel.git
-          raco pkg install --auto --no-docs --skip-installed git+https://github.com/turlamai/mcp-stdio.git
+          raco pkg install --auto --no-docs --skip-installed git+https://github.com/turlamai-labs/keel.git
+          raco pkg install --auto --no-docs --skip-installed git+https://github.com/turlamai-labs/mcp-stdio.git
 
       - name: Provision Developer ID certificate
         if: env.MACOS_SIGNING_CONFIGURED == 'true'
@@ -254,12 +254,12 @@ jobs:
           distribution: full
 
       - name: Install glaze and crypto
-        run: raco pkg install --auto --no-docs --skip-installed "git+https://github.com/turlamai/glaze.git#${GLAZE_PIN}" crypto
+        run: raco pkg install --auto --no-docs --skip-installed "git+https://github.com/turlamai-labs/glaze.git#${GLAZE_PIN}" crypto
 
       - name: Install keel and mcp-stdio
         run: |
-          raco pkg install --auto --no-docs --skip-installed git+https://github.com/turlamai/keel.git
-          raco pkg install --auto --no-docs --skip-installed git+https://github.com/turlamai/mcp-stdio.git
+          raco pkg install --auto --no-docs --skip-installed git+https://github.com/turlamai-labs/keel.git
+          raco pkg install --auto --no-docs --skip-installed git+https://github.com/turlamai-labs/mcp-stdio.git
 
       # WiX pinned to v5.0.2 like the other family release pipelines:
       # v7 gates builds behind the OSMF EULA acceptance (WIX7015). glaze
@@ -345,12 +345,12 @@ jobs:
           distribution: full
 
       - name: Install glaze and crypto
-        run: raco pkg install --auto --no-docs --skip-installed "git+https://github.com/turlamai/glaze.git#${GLAZE_PIN}" crypto
+        run: raco pkg install --auto --no-docs --skip-installed "git+https://github.com/turlamai-labs/glaze.git#${GLAZE_PIN}" crypto
 
       - name: Install keel and mcp-stdio
         run: |
-          raco pkg install --auto --no-docs --skip-installed git+https://github.com/turlamai/keel.git
-          raco pkg install --auto --no-docs --skip-installed git+https://github.com/turlamai/mcp-stdio.git
+          raco pkg install --auto --no-docs --skip-installed git+https://github.com/turlamai-labs/keel.git
+          raco pkg install --auto --no-docs --skip-installed git+https://github.com/turlamai-labs/mcp-stdio.git
 
       # The portable runtime is the Linux installation shape the updater
       # installs (tar.gz); no package-manager packages are claimed yet.
@@ -400,7 +400,7 @@ jobs:
           distribution: full
 
       - name: Install glaze and crypto
-        run: raco pkg install --auto --no-docs --skip-installed "git+https://github.com/turlamai/glaze.git#${GLAZE_PIN}" crypto
+        run: raco pkg install --auto --no-docs --skip-installed "git+https://github.com/turlamai-labs/glaze.git#${GLAZE_PIN}" crypto
 
       - name: Download all artifacts
         uses: actions/download-artifact@v4

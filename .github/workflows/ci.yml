@@ -26,7 +26,7 @@ jobs:
       # updater (shared/engine/updater.rkt) needs glaze/managed-update and
       # the Waybill-backed HTTPS transfer, which the previous tag lacked.
       - name: Install glaze
-        run: raco pkg install --auto --no-docs --skip-installed git+https://github.com/turlamai/glaze.git#37a150db71407fbe9835142b34ae7930b5a9dda9
+        run: raco pkg install --auto --no-docs --skip-installed git+https://github.com/turlamai-labs/glaze.git#37a150db71407fbe9835142b34ae7930b5a9dda9
 
       # the updater verifies manifests through the crypto package (libcrypto
       # FFI bundled with the Racket distribution)
@@ -36,8 +36,8 @@ jobs:
       # The agent entry points are generated from a Keel operation table (#6).
       - name: Install keel and mcp-stdio
         run: |
-          raco pkg install --auto --no-docs --skip-installed git+https://github.com/turlamai/keel.git
-          raco pkg install --auto --no-docs --skip-installed git+https://github.com/turlamai/mcp-stdio.git
+          raco pkg install --auto --no-docs --skip-installed git+https://github.com/turlamai-labs/keel.git
+          raco pkg install --auto --no-docs --skip-installed git+https://github.com/turlamai-labs/mcp-stdio.git
 
       - name: Version consistency
         run: bash scripts/check-release-version.sh
