@@ -54,7 +54,7 @@ jobs:
   macos:
     name: macOS package (arm64)
     needs: validate
-    runs-on: macos-latest
+    runs-on: [self-hosted, macos-vmpal]
     env:
       # Signing is on when the Apple credentials are in the repo. Without
       # them an unsigned (ad-hoc) build needs the explicit approval
@@ -73,11 +73,18 @@ jobs:
           fi
           echo "VERSION=$VERSION" >> "$GITHUB_ENV"
 
-      - uses: Bogdanp/setup-racket@v1.15
-        with:
-          architecture: arm64
-          version: stable
-          distribution: full
+      - name: Use Racket on the shared macOS runner
+        shell: bash
+        run: |
+          # Racket is preinstalled in the VMPal macOS virtual machine.
+          echo "$HOME/tools/racket-9.3/bin" >> "$GITHUB_PATH"
+          if [ -d "$HOME/tools/cmake/CMake.app/Contents/bin" ]; then
+            echo "$HOME/tools/cmake/CMake.app/Contents/bin" >> "$GITHUB_PATH"
+          fi
+          # The system openssl is LibreSSL without Ed25519.
+          if [ -d "$HOME/tools/openssl/bin" ]; then
+            echo "$HOME/tools/openssl/bin" >> "$GITHUB_PATH"
+          fi
 
       - name: Install glaze and crypto
         run: raco pkg install --auto --no-docs --skip-installed "git+https://github.com/turlamai-labs/glaze.git#${GLAZE_PIN}" crypto
