@@ -24,7 +24,7 @@ env:
 jobs:
   validate:
     name: Validate release tag and signing key
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted, linux, x64]
     steps:
       - uses: actions/checkout@v4
       - name: Check tag matches VERSION, engine app-version, and CHANGELOG
@@ -39,10 +39,6 @@ jobs:
       # contract, and the key must pair with the public key embedded in the
       # updater, so a missing or rotated-away secret stops the release
       # before the expensive builds run, not after.
-      - uses: Bogdanp/setup-racket@v1.15
-        with:
-          version: stable
-          distribution: full
       - name: Install glaze and crypto
         run: raco pkg install --auto --no-docs --skip-installed "git+https://github.com/turlamai-labs/glaze.git#${GLAZE_PIN}" crypto
       - name: Require an Ed25519 update signing key that pairs with the embedded public key
@@ -73,10 +69,10 @@ jobs:
           fi
           echo "VERSION=$VERSION" >> "$GITHUB_ENV"
 
-      - name: Use Racket on the shared macOS runner
+      - name: Use the Racket preinstalled on the shared runner
         shell: bash
         run: |
-          # Racket is preinstalled in the VMPal macOS virtual machine.
+          # Racket is preinstalled on every shared self-hosted runner.
           echo "$HOME/tools/racket-9.3/bin" >> "$GITHUB_PATH"
           if [ -d "$HOME/tools/cmake/CMake.app/Contents/bin" ]; then
             echo "$HOME/tools/cmake/CMake.app/Contents/bin" >> "$GITHUB_PATH"
@@ -242,7 +238,7 @@ jobs:
   windows:
     name: Windows package (x64)
     needs: validate
-    runs-on: windows-latest
+    runs-on: [self-hosted, windows, x64]
     steps:
       - uses: actions/checkout@v4
       - name: Resolve version
@@ -254,11 +250,6 @@ jobs:
             VERSION="${GITHUB_REF_NAME#v}"
           fi
           echo "VERSION=$VERSION" >> "$GITHUB_ENV"
-
-      - uses: Bogdanp/setup-racket@v1.15
-        with:
-          version: stable
-          distribution: full
 
       - name: Install glaze and crypto
         run: raco pkg install --auto --no-docs --skip-installed "git+https://github.com/turlamai-labs/glaze.git#${GLAZE_PIN}" crypto
@@ -333,7 +324,7 @@ jobs:
   linux:
     name: Linux package (x64)
     needs: validate
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted, linux, x64]
     steps:
       - uses: actions/checkout@v4
       - name: Resolve version
@@ -344,12 +335,6 @@ jobs:
             VERSION="${GITHUB_REF_NAME#v}"
           fi
           echo "VERSION=$VERSION" >> "$GITHUB_ENV"
-
-      - uses: Bogdanp/setup-racket@v1.15
-        with:
-          architecture: x64
-          version: stable
-          distribution: full
 
       - name: Install glaze and crypto
         run: raco pkg install --auto --no-docs --skip-installed "git+https://github.com/turlamai-labs/glaze.git#${GLAZE_PIN}" crypto
@@ -391,7 +376,7 @@ jobs:
   publish:
     name: Publish GitHub release
     needs: [linux, macos, windows]
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted, linux, x64]
     if: startsWith(github.ref, 'refs/tags/v')
     steps:
       - uses: actions/checkout@v4
@@ -401,11 +386,6 @@ jobs:
 
       # Signing the update feed needs the same racket the app ships with
       # (glaze/update schema structs + the crypto package's libcrypto FFI).
-      - uses: Bogdanp/setup-racket@v1.15
-        with:
-          version: stable
-          distribution: full
-
       - name: Install glaze and crypto
         run: raco pkg install --auto --no-docs --skip-installed "git+https://github.com/turlamai-labs/glaze.git#${GLAZE_PIN}" crypto
 
