@@ -54,6 +54,10 @@ jobs:
       - name: Schema check (zero breaking)
         run: raco glaze schema check --json
 
+      - name: Release version alignment
+        run: raco glaze check-release-version --carrier VERSION
+      - name: Updater trust-root test
+        run: raco test tests/update-test.rkt
       - name: Entry, acceptance and release scripts compile
         run: raco make main.rkt verify.rkt app/cli.rkt app/mcp.rkt scripts/check-release-signing-key.rkt scripts/make-update-manifest.rkt scripts/export-update-public-key.rkt
 
